@@ -89,7 +89,7 @@
       return {ready:true,reason:"certified",source,score};
     };
     for (const m of media) {
-      if (!m?.id || seen.has(m.id)) continue;
+      if (!m?.id || seen.has(m.id) || String(m?.content_kind || "video") !== "video") continue;
       seen.add(m.id);
       const verdict = approved(m);
       const record = {id:m.id, title:String(m.title || ""),score:verdict.score,
@@ -100,7 +100,7 @@
         continue;
       }
       if (verdict.ready) auto.push(record);
-      else if (verdict.score !== null && verdict.score >= threshold) pending.push(record);
+      else if (verdict.score !== null && verdict.score >= threshold && !suppressed(m)) pending.push(record);
       else rejected.push(record);
     }
     auto.sort((a,b)=>b.score-a.score || a.title.localeCompare(b.title,"ru") || a.id.localeCompare(b.id));
