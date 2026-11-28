@@ -15,7 +15,7 @@ button[aria-pressed=true]{background:#29416f;color:white}
 </style></head>
 <body><h1>Kids TV: откуда берутся мультфильмы</h1>
 <p>Это справочная страница для родителя. Она показывает фактические подборки, но ничего не меняет и ничего не запускает.</p>
-<div class="notice">Если балл для ребёнка <b>8/10 или выше</b> и запись опубликована с известным источником, она может попасть в новый раздел автоматически. Явные запреты сохраняются. Работоспособность каждого видео пока не гарантирована.</div>
+<div class="notice">Если балл для ребёнка <b><span id="minimumScore">7</span>/10 или выше</b> и запись опубликована с известным источником, она может попасть в новый раздел автоматически. Явные запреты сохраняются. Работоспособность каждого видео пока не гарантирована.</div>
 <div id="profiles" role="group" aria-label="Выбор ребёнка"></div>
 <p id="status" aria-live="polite">Загружаю данные…</p><p id="err" role="alert"></p>
 <div class="stats" id="stats"></div><div class="listgrid" id="list"></div>
@@ -40,6 +40,8 @@ function controls(){
 }
 function render(){
  if(!data)return;
+ const score=data.settings?.find(x=>x.key==="catalog_ui")?.value?.auto_selection_v1?.min_score;
+ $("minimumScore").textContent=Number.isFinite(Number(score))?String(score):"7";
  const map=new Map(data.media.map(m=>[m.id,m]));
  const activeCollections=data.collections.filter(c=>c.enabled!==false&&c.display?.profile===active&&!c.display?.hidden);
  const auto=activeCollections.find(c=>c.display?.auto_generated===true);
