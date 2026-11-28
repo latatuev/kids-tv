@@ -95,3 +95,14 @@ test("unknown profile and invalid threshold are rejected",()=>{
  assert.throws(()=>engine.snapshot({profile:"intruder"}),/unknown_child_profile/);
  assert.throws(()=>engine.snapshot({profile:"ilyusha",threshold:-1}),/invalid_score_threshold/);
 });
+
+test("video selector never counts audio and never presents hidden high-score items as candidates",()=>{
+ const audio={...item("audio",10,certified()),content_kind:"audio"};
+ const hidden=item("hidden",10,{...certified(),publication_status:"hidden_pending_playback"});
+ const pending=item("pending",9);
+ const s=snap([audio,hidden,pending]);
+ assert.equal(s.totals.media_rows_seen,2);
+ assert.equal(s.totals.pending,1);
+ assert.deepEqual(s.pending.map(x=>x.id),["pending"]);
+ assert.deepEqual(s.new_auto_approved_ids,[]);
+});
