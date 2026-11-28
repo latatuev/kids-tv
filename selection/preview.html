@@ -1,87 +1,78 @@
-<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Kids TV — проверка единого отбора</title>
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kids TV — как формируется подборка</title>
 <style>
-:root{font:16px/1.45 system-ui,Arial,sans-serif;color:#202735;background:#f4f5f7}
-*{box-sizing:border-box}body{max-width:1060px;margin:auto;padding:24px}
-header{display:flex;gap:14px;flex-wrap:wrap;justify-content:space-between;align-items:center}
-h1{font-size:1.55rem;margin:0}p{margin:8px 0}.muted{color:#667085}
-button,input{font:inherit}button{padding:10px 14px;background:#fff;color:#202735;border:1px solid #c8ceda;border-radius:10px;cursor:pointer}
-button[aria-pressed=true]{background:#253a65;color:#fff}
-.controls{background:#fff;border:1px solid #e4e7ed;border-radius:14px;padding:15px;margin:18px 0;display:flex;flex-wrap:wrap;align-items:center;gap:12px}
-input[type=range]{accent-color:#243b70;min-width:160px}
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:12px}
-.stat{border:1px solid #e4e7ed;border-radius:14px;padding:16px;background:#fff}.stat b{display:block;font-size:1.8rem}.stat small{color:#667085}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin-top:18px}
-section{background:#fff;padding:14px;border-radius:14px;border:1px solid #e4e7ed}section h2{font-size:1.02rem}
-ol{padding-left:22px;max-height:450px;overflow:auto}li{padding:5px 0;border-bottom:1px solid #eef0f3}
-.tag{font-size:.85rem;color:#677}.warning{background:#fff6dc;border:1px solid #ead19a;border-radius:12px;padding:12px;margin:16px 0}
-#error{color:#9c1b24;white-space:pre-wrap}footer{color:#667085;font-size:.9rem;margin-top:26px}
-</style></head><body>
-<header><h1>Kids TV · единый отбор (проверка)</h1><button id="reload" type="button">Обновить данные</button></header>
-<div class="warning"><strong>Только предварительный просмотр.</strong> Страница не публикует мультфильмы, не изменяет оценки и не управляет устройствами. Непроверенные кандидаты не добавляются детям.</div>
-<div class="controls"><div id="profiles" role="group" aria-label="Ребёнок"></div>
-<label for="threshold">Минимальный балл: <output id="score">8</output></label>
-<input id="threshold" type="range" min="1" max="10" step="1" value="8"></div>
-<p class="muted" id="status" aria-live="polite">Загрузка…</p><div id="error" role="alert"></div>
-<div class="stats" id="stats"></div><div class="grid" id="lists"></div>
-<footer>Общий алгоритм: selection/recommendations-v1.js. Данные только для чтения. Воспроизведение, содержание и возрастное соответствие нужно проверять перед публикацией.</footer>
-<script src="./recommendations-v1.js?build=20261128-fix2"></script><script>
+:root{font:16px/1.5 system-ui,Arial,sans-serif;background:#f5f6f8;color:#192231}*{box-sizing:border-box}
+body{max-width:1000px;margin:0 auto;padding:24px}h1{font-size:1.6rem;margin:0 0 8px}
+p{margin:8px 0}.muted{color:#6b7485}button{font:inherit;padding:10px 15px;border:1px solid #bcc4d3;background:white;border-radius:10px;cursor:pointer}
+button[aria-pressed=true]{background:#29416f;color:white}
+#profiles{display:flex;gap:10px;flex-wrap:wrap;margin:20px 0}.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+.stat,.panel{background:#fff;border:1px solid #e0e5ed;border-radius:14px;padding:15px}.stat b{display:block;font-size:2rem}
+.listgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:12px;margin-top:20px}
+.panel h2{font-size:1rem;margin:0 0 10px}.panel ol{max-height:470px;overflow:auto;padding-left:22px}.panel li{padding:6px 0;border-bottom:1px solid #edf0f4}
+.small{color:#6b7485;font-size:.85rem}.notice{padding:12px;border:1px solid #e2d1a3;background:#fff7e3;border-radius:12px;margin:18px 0}
+#err{color:#8d1420}
+</style></head>
+<body><h1>Kids TV: откуда берутся мультфильмы</h1>
+<p>Это справочная страница для родителя. Она показывает фактические подборки, но ничего не меняет и ничего не запускает.</p>
+<div class="notice">Если балл для ребёнка <b>8/10 или выше</b> и запись опубликована с известным источником, она может попасть в новый раздел автоматически. Явные запреты сохраняются. Работоспособность каждого видео пока не гарантирована.</div>
+<div id="profiles" role="group" aria-label="Выбор ребёнка"></div>
+<p id="status" aria-live="polite">Загружаю данные…</p><p id="err" role="alert"></p>
+<div class="stats" id="stats"></div><div class="listgrid" id="list"></div>
+<p class="small">Данные загружаются из действующей медиатеки. После изменения оценок обнови страницу. Сама страница не управляет Kids TV на устройствах.</p>
+<script>
 "use strict";
-const ENDPOINT="https://cmgdmsqcxrbwxghydmtb.supabase.co/functions/v1/kids-tv-data";
+const endpoint="https://cmgdmsqcxrbwxghydmtb.supabase.co/functions/v1/kids-tv-data";
 const names={ilyusha:"Илюша",sonya:"Соня",leva:"Лёва"};
-let state={profile:"ilyusha",media:[],collections:[],items:[],threshold:8};
+let data=null,active="ilyusha";
 const $=id=>document.getElementById(id);
-function el(tag,text,parent,attrs){
+const add=(tag,text,parent,attrs={})=>{
  const n=document.createElement(tag);if(text!==null&&text!==undefined)n.textContent=String(text);
- for(const [k,v] of Object.entries(attrs||{}))n.setAttribute(k,String(v));
+ for(const [k,v]of Object.entries(attrs))n.setAttribute(k,String(v));
  if(parent)parent.append(n);return n;
-}
+};
 function controls(){
- const root=$("profiles");root.replaceChildren();
+ $("profiles").replaceChildren();
  for(const [slug,name] of Object.entries(names)){
-  const b=el("button",name,root,{type:"button","aria-pressed":state.profile===slug});
-  b.onclick=()=>{state.profile=slug;controls();render()};
+  const btn=add("button",name,$("profiles"),{"aria-pressed":active===slug,type:"button"});
+  btn.onclick=()=>{active=slug;controls();render()};
  }
-}
-function panel(title,items,describe){
- const section=el("section",null,$("lists"));el("h2",title+" · "+items.length,section);
- const list=el("ol",null,section);
- for(const m of items.slice(0,70)){
-  const li=el("li",m.title,list);
-  el("div","Оценка "+(m.score===null?"не указана":m.score+"/10")+" · "+describe(m),li,{class:"tag"});
- }
- if(items.length>70)el("p","Первые 70 из "+items.length,section,{class:"muted"});
 }
 function render(){
- if(!state.media.length)return;
- const data=KidsTVRecommendations.snapshot({...state});
- $("status").textContent="Загружено "+data.totals.media_rows_seen+" видеозаписей · профиль "+names[state.profile];
- $("stats").replaceChildren();$("lists").replaceChildren();
- const totals=[
-  ["В текущих разделах",data.totals.manual,"Старые списки сохранены"],
-  ["Новых разрешённых",data.totals.new_auto_approved,"Только с полной приёмкой"],
-  ["Ждут проверки",data.totals.pending,"Баллов достаточно, подтверждений нет"],
-  ["Остальные",data.totals.rejected,"Низкая оценка или ограничение"]
- ];
- for(const [label,n,note] of totals){
-  const box=el("div",null,$("stats"),{class:"stat"});el("b",n,box);el("div",label,box);el("small",note,box);
+ if(!data)return;
+ const map=new Map(data.media.map(m=>[m.id,m]));
+ const activeCollections=data.collections.filter(c=>c.enabled!==false&&c.display?.profile===active&&!c.display?.hidden);
+ const auto=activeCollections.find(c=>c.display?.auto_generated===true);
+ const legacy=activeCollections.filter(c=>!c.display?.auto_generated);
+ const collect=cols=>{
+  const cids=new Set(cols.map(c=>c.id));
+  const ids=[...new Set(data.items.filter(i=>i.enabled!==false&&cids.has(i.collection_id)).map(i=>i.media_id))];
+  return ids.map(id=>map.get(id)).filter(m=>m&&m.enabled!==false&&String(m.content_kind||"video")==="video");
+ };
+ const manual=collect(legacy),automatic=auto?collect([auto]):[];
+ $("stats").replaceChildren();$("list").replaceChildren();
+ for(const [num,title,note] of [[manual.length,"Было в разделах","Подборки, составленные раньше"],
+ [automatic.length,"Добавлено автоматически","По баллу и источнику; без индивидуального тестирования"],
+ [manual.length+automatic.length,"Всего карточек в разделах","Одна карточка может содержать целый сериал"]]){
+  const tile=add("div",null,$("stats"),{class:"stat"});
+  add("b",num,tile);add("div",title,tile);add("small",note,tile,{class:"small"});
  }
- panel("Существующие детские списки",data.manual,x=>x.source);
- panel("Новые, прошедшие проверки",data.auto,x=>x.source);
- panel("Кандидаты на проверку",data.pending,x=>x.reason+" · "+x.source);
+ const panel=(title,rows)=>{
+  const p=add("section",null,$("list"),{class:"panel"});
+  add("h2",title,p);const ol=add("ol",null,p);
+  for(const m of rows.slice(0,110)){
+   const li=add("li",m.title,ol);
+   add("div","Оценка "+String(m.meta?.child_scores?.[active]??"—")+"/10",li,{class:"small"});
+  }
+ };
+ panel("Новые автоматически добавленные",automatic);
+ panel("Ранее включённые",manual);
+ $("status").textContent=names[active]+": "+manual.length+" прежних + "+automatic.length+" новых. Автоматический отбор "+(data.auto_selection_stats?.enabled?"включён":"выключен")+".";
 }
-async function load(){
- $("status").textContent="Загружаю актуальную медиатеку…";$("error").textContent="";
- try{
-  const response=await fetch(ENDPOINT,{cache:"no-store"});
-  if(!response.ok)throw Error("Каталог: HTTP "+response.status);
-  const data=await response.json();
-  if(data.error)throw Error(data.error);
-  state={...state,media:(data.media||[]).filter(m=>String(m?.content_kind||"video")==="video"),collections:data.collections||[],items:data.items||[]};
-  if(!window.KidsTVRecommendations)throw Error("Общий алгоритм не загрузился");
-  render();
- }catch(e){$("status").textContent="Ошибка загрузки";$("error").textContent=String(e.message||e)}
-}
-$("threshold").oninput=e=>{state.threshold=Number(e.target.value);$("score").value=state.threshold;render()};
-$("reload").onclick=load;controls();load();
+controls();
+(async()=>{
+ try{const r=await fetch(endpoint,{cache:"no-store"});if(!r.ok)throw Error("HTTP "+r.status);
+ data=await r.json();if(data.error)throw Error(data.error);render();
+ }catch(e){$("status").textContent="Не удалось загрузить данные";$("err").textContent=String(e.message||e)}
+})();
 </script></body></html>
