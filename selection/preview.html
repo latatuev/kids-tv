@@ -25,7 +25,7 @@ ol{padding-left:22px;max-height:450px;overflow:auto}li{padding:5px 0;border-bott
 <p class="muted" id="status" aria-live="polite">Загрузка…</p><div id="error" role="alert"></div>
 <div class="stats" id="stats"></div><div class="grid" id="lists"></div>
 <footer>Общий алгоритм: selection/recommendations-v1.js. Данные только для чтения. Воспроизведение, содержание и возрастное соответствие нужно проверять перед публикацией.</footer>
-<script src="./recommendations-v1.js"></script><script>
+<script src="./recommendations-v1.js?build=20261128-fix2"></script><script>
 "use strict";
 const ENDPOINT="https://cmgdmsqcxrbwxghydmtb.supabase.co/functions/v1/kids-tv-data";
 const names={ilyusha:"Илюша",sonya:"Соня",leva:"Лёва"};
@@ -77,7 +77,7 @@ async function load(){
   if(!response.ok)throw Error("Каталог: HTTP "+response.status);
   const data=await response.json();
   if(data.error)throw Error(data.error);
-  state={...state,media:data.media||[],collections:data.collections||[],items:data.items||[]};
+  state={...state,media:(data.media||[]).filter(m=>String(m?.content_kind||"video")==="video"),collections:data.collections||[],items:data.items||[]};
   if(!window.KidsTVRecommendations)throw Error("Общий алгоритм не загрузился");
   render();
  }catch(e){$("status").textContent="Ошибка загрузки";$("error").textContent=String(e.message||e)}
