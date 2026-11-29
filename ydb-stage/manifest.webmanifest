@@ -1,0 +1,13 @@
+{
+  "id": "./?device=ipad-kids",
+  "name": "Kids TV — тест YDB (iPad)",
+  "short_name": "Kids TV YDB",
+  "description": "Отдельная тестовая медиатека YDB",
+  "lang": "ru",
+  "start_url": "./?device=ipad-kids",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#101114",
+  "theme_color": "#101114"
+}
