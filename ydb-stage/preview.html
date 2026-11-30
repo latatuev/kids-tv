@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#101114"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Kids TV YDB"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><title>Kids TV — динамический подбор (тест)</title><style id="kidstv-stage-login-css">body.kidstv-stage-login{margin:0;background:#101114;color:#fff;font:16px system-ui,sans-serif}#login{max-width:460px;margin:8vh auto;padding:24px}#login input,#login button{box-sizing:border-box;width:100%;padding:13px;margin:8px 0;border-radius:9px;font:inherit}#login input{background:#20242c;color:#fff;border:1px solid #626976}#login button{background:#3268c6;color:#fff;border:0}#login a{color:#b8d4ff}#login small{color:#b8bec9}#login #error{min-height:2em;color:#ffcc8b}</style></head><body class="kidstv-stage-login"><main id="login"><h1>Kids TV · динамический подбор (тест)</h1><p>Проверка нового интерфейса. Каталог и история общие с тестом YDB. <a href="./">Вернуться к прежнему интерфейсу</a>.</p><p><a href="./preview.html?device=ipad-kids">Детский экран iPad</a> · <a href="./preview.html?parent=1">Родительский экран</a> · <a href="./?pair=1">Привязка телевизора</a> · <a href="./preview.html">Детский экран</a></p><section id="pair-tv" hidden><button id="pair-start" type="button">Подключить телевизор</button><p id="pair-code" style="font: bold 42px system-ui;letter-spacing:.14em;text-align:center" aria-live="polite"></p><p id="pair-status" role="status"></p><button id="pair-manual" type="button">Ввести ключ вручную</button><small>На телефоне откройте родительскую страницу привязки. Нажмите «Разрешить привязку», затем «Подключить телевизор» здесь.</small></section><section id="pair-parent" hidden><h2>Подключение телевизора</h2><label>Родительский тестовый ключ<input id="pair-parent-key" type="password" autocomplete="off" spellcheck="false" pattern="[a-f0-9]{64}"></label><button id="pair-open" type="button">Разрешить привязку на 5 минут</button><label>Код с телевизора<input id="pair-enter-code" inputmode="numeric" autocomplete="off" maxlength="6" pattern="[0-9]{6}"></label><button id="pair-approve" type="button">Подключить</button><button id="pair-cancel" type="button">Отменить привязку</button><p id="pair-parent-status" role="status"></p></section><form id="form"><label>Тестовый ключ устройства<input id="device" type="password" autocomplete="off" spellcheck="false" required pattern="[a-f0-9]{64}"></label><label id="parent-label">Тестовый родительский ключ<input id="parent" type="password" autocomplete="off" spellcheck="false" pattern="[a-f0-9]{64}"></label><button id="start">Открыть Kids TV</button></form><button id="forget" type="button">Забыть тестовые ключи</button><small>Не вводите рабочий родительский ключ. Для теста используйте отдельный профиль браузера.</small><p id="error" role="status"></p></main><script>
+(()=>{'use strict';
+const base='https://functions.yandexcloud.net/d4e59p4ua3qvku8q013q',digest='c5ee4520528c30bd3f5c555726d4923358a9a09aa8c463666f469da3901fb208',prefix='kidstv_ydb_stage_',valid=s=>/^[a-f0-9]{64}$/.test(s||'');
+const names=['kids-tv-data','kids-tv-diag','kids-tv-kp-meta-ingest','kids-tv-kp-proxy','kids-tv-netdiag','kids-tv-parent','kids-tv-playback','kids-tv-poster','kids-tv-poster-sync','kids-tv-reaction'];
+const $=id=>document.getElementById(id),parentView=new URLSearchParams(location.search).get('parent')==='1';let busy=false;
+$('parent-label').hidden=!parentView;$('parent').required=parentView;
+const get=(route,key,kind,params={})=>{const url=new URL(base);url.search=new URLSearchParams({route,...params});return fetch(url,{headers:{[kind==='parent'?'x-kidstv-token':'x-kidstv-device-token']:key},cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'})};
+async function start(d,p){
+ if(busy)return;busy=true;$('start').disabled=true;$('error').textContent='Подключение…';
+ try{
+ if(!valid(d)||(parentView&&!valid(p)))throw Error('Проверьте тестовые ключи');
+ const r=await get('/app-next.js',d,'device');if(!r.ok)throw Error('Ключ устройства не принят: HTTP '+r.status);
+ const buf=await r.arrayBuffer();if(buf.byteLength>1500000)throw Error('Слишком большой ответ');
+ const sha=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',buf)),x=>x.toString(16).padStart(2,'0')).join('');
+ if(sha!==digest)throw Error('Версия интерфейса не совпадает');
+ if(parentView){const r=await get('/kids-tv-parent',p,'parent',{api:'bootstrap'});if(!r.ok)throw Error('Родительский ключ не принят: HTTP '+r.status);}
+ const source=new TextDecoder('utf-8',{fatal:true}).decode(buf);
+ localStorage.setItem(prefix+'device_token',d);if(parentView)localStorage.setItem(prefix+'parent_token',p);
+ window.KIDS_TV_DIRECT_URL=base;window.KIDS_TV_STAGE_ENDPOINTS=Object.fromEntries(names.map(n=>[n,base+'/'+n]));
+ document.getElementById('kidstv-stage-login-css').remove();document.body.classList.remove('kidstv-stage-login');document.body.replaceChildren();const script=document.createElement('script');script.textContent=source;document.body.appendChild(script);
+ }catch(e){$('error').textContent=String(e.message||'Ошибка');busy=false;$('start').disabled=false;}
+}
+$('form').addEventListener('submit',e=>{e.preventDefault();start($('device').value.trim(),$('parent').value.trim())});
+$('forget').onclick=()=>{localStorage.removeItem(prefix+'device_token');localStorage.removeItem(prefix+'parent_token');$('device').value='';$('parent').value='';$('error').textContent='Тестовые ключи удалены'};
+const d=localStorage.getItem(prefix+'device_token')||'',p=localStorage.getItem(prefix+'parent_token')||'';if(valid(d))$('device').value=d;if(parentView&&valid(p))$('parent').value=p;
+const pairParent=new URLSearchParams(location.search).get('pair')==='1';
+const pairRequest=async(action,body={},key='',ticket='')=>{
+ const u=new URL(base);u.search=new URLSearchParams({route:'/pair-v1',action});
+ const headers={'Content-Type':'application/json'};
+ if(key)headers['X-KidsTV-Token']=key;if(ticket)headers['X-KidsTV-Pair-Ticket']=ticket;
+ const r=await fetch(u,{method:'POST',headers,body:JSON.stringify(body),cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'});
+ let b;try{b=await r.json()}catch(_){throw Error('Сервис привязки недоступен')}
+ if(!r.ok){const e=Error(r.status===410?'Сначала разрешите привязку на телефоне.':r.status===404?'Привязка ещё недоступна.':r.status===401?'Ключ или сеанс недействителен.':r.status===403?'Код не совпадает.':r.status===409?'Привязка занята. Отмените её на телефоне и повторите.':'Ошибка подключения: '+r.status);e.status=r.status;throw e}
+ return b;
+};
+let pairRun=0,nonce='',ticket='';
+const randomNonce=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join('');
+function pairMessage(t){const el=$('pair-status');if(el)el.textContent=t}
+async function pollPair(run,expires){
+ if(run!==pairRun||!$('pair-tv'))return;
+ if(Date.now()>=expires*1000){ticket='';nonce='';$('pair-code').textContent='';$('pair-start').disabled=false;pairMessage('Время истекло. Начните заново.');return}
+ try{
+  const x=await pairRequest('poll',{},'',ticket);
+  if(run!==pairRun||!$('pair-tv'))return;
+  if(x.status==='approved'&&valid(x.device_token)){
+   $('pair-code').textContent='';pairMessage('Телевизор подключён…');
+   await start(x.device_token,'');
+   if($('pair-tv')){$('pair-start').disabled=false;pairMessage('Не удалось загрузить каталог. Повторите подключение.');}
+   return;
+  }
+  if(x.status!=='pending')throw Error('Неизвестное состояние');
+ }catch(e){if(run!==pairRun||!$('pair-tv'))return;if([401,403,410].includes(e.status)){ticket='';nonce='';$('pair-code').textContent='';$('pair-start').disabled=false;pairMessage(e.message);return}pairMessage('Связь прервалась. Повторяем…')}
+ setTimeout(()=>pollPair(run,expires),4000);
+}
+$('pair-start').onclick=async()=>{
+ const run=++pairRun;$('pair-start').disabled=true;pairMessage('Получаем код…');
+ try{if(!nonce)nonce=randomNonce();const x=await pairRequest('start',{nonce});
+  if(run!==pairRun||!$('pair-tv'))return;
+  if(!/^[0-9]{6}$/.test(x.code)||typeof x.ticket!=='string'||!Number.isFinite(x.expires))throw Error('Некорректный ответ');
+  ticket=x.ticket;$('pair-code').textContent=x.code;pairMessage('Введите этот код на телефоне.');pollPair(run,x.expires);
+ }catch(e){if(run!==pairRun||!$('pair-tv'))return;$('pair-start').disabled=false;pairMessage(e.message)}
+};
+async function parentPair(action){
+ const key=$('pair-parent-key').value.trim(),msg=$('pair-parent-status'),code=$('pair-enter-code').value.trim();
+ if(!valid(key)){msg.textContent='Введите тестовый родительский ключ.';return}
+ if(action==='approve'&&!/^[0-9]{6}$/.test(code)){msg.textContent='Введите шесть цифр с телевизора.';return}
+ const buttons=['pair-open','pair-approve','pair-cancel'].map($);buttons.forEach(b=>b.disabled=true);
+ try{const x=await pairRequest(action,action==='approve'?{code}:{},key);
+  localStorage.setItem(prefix+'parent_token',key);
+  msg.textContent=action==='open'?'Разрешено. Нажмите «Подключить телевизор» на ТВ.':action==='approve'?'Телевизор подключён.':'Привязка отменена.';
+  if(action!=='open')$('pair-enter-code').value='';
+ }catch(e){msg.textContent=e.message}finally{buttons.forEach(b=>b.disabled=false)}
+}
+$('pair-open').onclick=()=>parentPair('open');$('pair-approve').onclick=()=>parentPair('approve');$('pair-cancel').onclick=()=>parentPair('cancel');
+if(pairParent){
+ $('form').hidden=true;$('forget').hidden=true;$('pair-parent').hidden=false;
+ if(valid(p))$('pair-parent-key').value=p;
+}else if(!parentView&&!valid(d)){
+ $('pair-tv').hidden=false;$('form').hidden=true;$('forget').hidden=true;
+ $('pair-manual').onclick=()=>{$('form').hidden=!$('form').hidden;$('forget').hidden=$('form').hidden;};
+}
+if(!pairParent&&valid(d)&&(!parentView||valid(p)))start(d,p);
+})();
+</script></body></html>
