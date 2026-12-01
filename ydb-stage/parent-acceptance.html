@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>Kids TV — приёмка</title>
+<style>body{font:16px system-ui;background:#151719;color:#eee;max-width:740px;margin:0 auto;padding:18px}h1{font-size:1.6rem}h2{font-size:1.15rem;margin-top:24px}a{color:#a9d4ff}fieldset{border:1px solid #555;border-radius:10px;margin:14px 0;padding:12px}label{display:block;margin:10px 0}select,button,textarea{font:inherit;color:inherit;background:#25282c;border:1px solid #73777d;border-radius:6px;padding:9px;box-sizing:border-box}select{display:block;width:100%;margin-top:6px}textarea{width:100%;min-height:100px}button{margin:8px 4px 8px 0}small{color:#b8c0c5}p{line-height:1.5}</style></head><body>
+<h1>Kids TV — приёмка тестовой версии</h1><p>Проверяйте только то, что действительно увидели на устройстве. Не пройденные проверки оставляйте без оценки. Эта страница не запрашивает ключей, не сохраняет и не отправляет результаты.</p>
+<p><a href="parent-preview.html" target="_blank" rel="noopener noreferrer">Родительский интерфейс</a> · <a href="preview.html?device=ipad-kids" target="_blank" rel="noopener noreferrer">Детский тестовый интерфейс</a> · <a href="youtube-check.html" target="_blank" rel="noopener noreferrer">Проверка YouTube</a></p>
+<form id="qa"><label>Устройство<select id="device"><option value="">Не указано</option><option>iPad</option><option>Xiaomi TV</option><option>Родительский браузер</option></select></label><fieldset><legend>Родительский интерфейс</legend>
+<label>Открытие каталога и загрузка обложек<select data-check="parent_catalog"></select></label>
+<label>Команда проверки воспроизведения подтверждается сервером<select data-check="parent_playback_command"></select></label>
+<label>Отметить результат можно только после подтверждения команды<select data-check="parent_check_gate"></select></label>
+</fieldset><fieldset><legend>Детский интерфейс</legend>
+<label>Франшизы открываются как одна карточка; фильмы доступны внутри<select data-check="group_navigation"></select></label>
+<label>Пингу: длительности отдельных видео соответствуют источникам<select data-check="pingu_duration"></select></label>
+<label>Томас: выбранная серия начинается с правильного эпизода<select data-check="thomas_segment"></select></label>
+<label>Назад из эпизода возвращает к списку серий<select data-check="episode_back"></select></label>
+<label>В случае ошибки плеера доступны кнопки повтора и возврата<select data-check="player_error_navigation"></select></label>
+<label>После перезапуска сохранены выбор и привязка<select data-check="restart_state"></select></label></fieldset>
+<button type="button" id="make">Сформировать отчёт</button><button type="button" id="copy">Копировать отчёт</button><p id="status" role="status"></p><textarea id="report" readonly aria-label="Отчёт проверки"></textarea></form>
+<script>
+'use strict';
+const allowed=['untested','pass','fail','not_applicable'];
+function buildReport(device,checks){if(!['','iPad','Xiaomi TV','Родительский браузер'].includes(device))throw Error('device');const out={schema:'kidstv-device-acceptance-v1',device:device||'unspecified',checks:{}};for(const [key,value] of checks){if(!/^[a-z_]+$/.test(key)||!allowed.includes(value)||Object.prototype.hasOwnProperty.call(out.checks,key))throw Error('check');out.checks[key]=value}return out}
+const nodes=[...document.querySelectorAll('[data-check]')];
+for(const n of nodes){for(const [v,t] of [['untested','Не проверено'],['pass','Работает'],['fail','Не работает'],['not_applicable','Не относится к устройству']]){const o=document.createElement('option');o.value=v;o.textContent=t;n.appendChild(o)}}
+function make(){const r=buildReport(document.getElementById('device').value,nodes.map(n=>[n.dataset.check,n.value]));document.getElementById('report').value=JSON.stringify(r,null,2);document.getElementById('status').textContent='Отчёт сформирован локально. Ничего не отправлено.';return document.getElementById('report').value}
+document.getElementById('make').addEventListener('click',make);
+document.getElementById('copy').addEventListener('click',async()=>{const value=make();try{await navigator.clipboard.writeText(value);document.getElementById('status').textContent='Отчёт скопирован.'}catch{document.getElementById('report').select();document.getElementById('status').textContent='Выделен отчёт; скопируйте вручную.'}});
+</script></body></html>
