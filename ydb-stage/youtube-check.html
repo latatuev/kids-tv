@@ -79,7 +79,7 @@ function finish(c,status,code){
  var x={id:c.video.id,name:c.video.name,kind:c.video.kind||'candidate',status:status,error:code==null?null:code,api_ready:c.apiReady,iframe_loaded:c.loaded,player_ready:c.ready,autoplay_blocked:c.blocked,elapsed_ms:Math.round(performance.now()-c.started),duration_seconds:c.duration||null,advance_seconds:Math.round(c.advance*100)/100,video_id_confirmed:c.matched};
  cleanup(c);run.results.push(x);row(x);$('progress').value=run.results.length;report();
  if(run.stopping){end(false);return}
- setTimeout(next,300);
+ var active=run;setTimeout(function(){if(run===active)next()},300);
 }
 function end(complete){
  if(!run)return;run.complete=complete;run.finished=new Date().toISOString();run.running=false;current=null;
@@ -87,7 +87,7 @@ function end(complete){
  setStatus(complete?'Проверка завершена. Отправьте отчёт.':'Проверка остановлена. Частичный отчёт доступен.');report();
 }
 function next(){
- if(!run||!run.running||run.stopping)return;
+ if(!run||!run.running||run.stopping||current)return;
  if(run.results.length>=run.queue.length){end(true);return}
  var v=run.queue[run.results.length],c={video:v,started:performance.now(),done:false,loaded:false,ready:false,apiReady:false,blocked:false,duration:0,advance:0,matched:false,first:null,last:null,count:0,player:null};current=c;
  setStatus((run.results.length+1)+' / '+run.queue.length+' · '+v.name+' · подключение YouTube');
@@ -100,18 +100,20 @@ function next(){
   frame.src='https://www.youtube.com/embed/'+v.id+'?'+params+'&origin='+encodeURIComponent(location.origin);
   $('player').replaceChildren(frame);
   function requestPlay(){try{c.player.mute();c.player.playVideo()}catch(e){$('manual').hidden=false}}
-  c.timeout=setTimeout(function(){if(current!==c)return;finish(c,!c.ready?'player_timeout':c.blocked?'autoplay_blocked':c.count&& !c.matched?'wrong_video':'no_progress')},35000);
+  c.timeout=setTimeout(function(){if(current!==c)return;finish(c,!c.ready?'player_timeout':c.blocked?'autoplay_blocked':c.wrongId&&!c.matched?'wrong_video':'no_progress')},35000);
   try{c.player=new YT.Player(frame,{events:{
    onReady:function(e){if(current!==c)return;c.player=e.target;c.ready=true;setStatus((run.results.length+1)+' / '+run.queue.length+' · '+v.name+' · ожидаем движение видео');$('manual').hidden=false;requestPlay()},
    onError:function(e){if(current!==c)return;finish(c,'player_error',Number(e.data))},
    onAutoplayBlocked:function(){if(current!==c)return;c.blocked=true;$('manual').hidden=false;setStatus(v.name+' · нажмите ▶ внутри видео')},
    onStateChange:function(e){if(current===c&&e.data===1)$('manual').hidden=true}
   }})}catch(e){finish(c,'attach_error');return}
+  if(current!==c)return;
   c.poll=setInterval(function(){
    if(current!==c||!c.ready)return;
    try{
     var p=c.player,state=p.getPlayerState(),time=Number(p.getCurrentTime()),duration=Number(p.getDuration()),id=p.getVideoData().video_id;
     if(Number.isFinite(duration)&&duration>0)c.duration=duration;
+    if(state===1&&id&&id!==v.id)c.wrongId=true;
     if(state!==1||!Number.isFinite(time)||id!==v.id){c.first=null;c.last=null;c.count=0;return}
     c.matched=true;
     if(c.first===null||time<c.last||time-c.last>2){c.first=time;c.count=1}else c.count++;
