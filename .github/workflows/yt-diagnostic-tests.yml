@@ -1,0 +1,19 @@
+name: Kids TV diagnostic mocked browser tests
+on:
+  push:
+    branches: [yt-diagnostic-20261201]
+    paths: ['tests/yt-diagnostic.mjs']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node tests/yt-diagnostic.mjs
