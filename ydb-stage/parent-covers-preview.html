@@ -1,0 +1,21 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><title>Kids TV — тест управления</title><style id="stage-css">body{background:#101114;color:#eee;font:16px system-ui}main{max-width:480px;margin:6vh auto;padding:16px}label,input,button{display:block;width:100%;box-sizing:border-box;margin:8px 0}input,button{padding:12px;background:#242a33;color:#eee;border:1px solid #717b87;border-radius:10px}button{background:#285cb2}a{color:#bdd7ff}</style></head><body><main><h1>Kids TV · тест управления</h1><p>Отдельный интерфейс для существующей тестовой YDB. Сохранение и команды изменяют только тестовую базу, не являются имитацией. Для чтения достаточно родительского ключа; ключ устройства нужен для локального воспроизведения.</p><form id="form"><label>Родительский тестовый ключ<input id="parent" type="password" pattern="[a-f0-9]{64}" required autocomplete="off" spellcheck="false"></label><button id="start">Открыть управление</button></form><p id="status" role="status"></p><p><a href="./?parent=1">Прежний интерфейс</a> · <a href="./?pair=1">Привязка телевизора</a></p></main><script>
+(()=>{'use strict';
+const base='https://functions.yandexcloud.net/d4e59p4ua3qvku8q013q',digest='87c9495b7b44a4dd9de7b6c09c96deb4a6ad97b511f44a64058b8db1b569d342',prefix='kidstv_ydb_stage_',valid=s=>/^[a-f0-9]{64}$/.test(s||''),$=x=>document.getElementById(x);
+const names=['kids-tv-data','kids-tv-diag','kids-tv-kp-meta-ingest','kids-tv-kp-proxy','kids-tv-netdiag','kids-tv-parent','kids-tv-playback','kids-tv-poster','kids-tv-poster-sync','kids-tv-reaction'];
+let busy=false;
+async function start(p){if(busy)return;busy=true;$('start').disabled=true;$('status').textContent='Подключение…';try{
+if(!valid(p))throw Error('Проверьте тестовый ключ');
+const u=new URL(base);u.search=new URLSearchParams({route:'/app-parent-covers-next.js'});
+const r=await fetch(u,{headers:{'x-kidstv-token':p},cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'});
+if(!r.ok)throw Error('Интерфейс недоступен: HTTP '+r.status);
+const b=await r.arrayBuffer();if(b.byteLength>1500000)throw Error('Слишком большой ответ');
+const sha=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),x=>x.toString(16).padStart(2,'0')).join('');if(sha!==digest)throw Error('Версия интерфейса не совпадает');
+const source=new TextDecoder('utf-8',{fatal:true}).decode(b);
+localStorage.setItem(prefix+'parent_token',p);
+// Never pass any credential via URL. Force the parent mode without navigation.
+history.replaceState(null,'',location.pathname+'?parent=1');
+window.KIDS_TV_DIRECT_URL=base;window.KIDS_TV_STAGE_ENDPOINTS=Object.fromEntries(names.map(n=>[n,base+'/'+n]));
+$('stage-css').remove();document.body.replaceChildren();const script=document.createElement('script');script.textContent=source;document.body.appendChild(script);
+}catch(e){$('status').textContent=String(e.message||'Ошибка').replace(/https?:\/\/\S+/g,'[адрес скрыт]');busy=false;$('start').disabled=false;}}
+$('form').addEventListener('submit',e=>{e.preventDefault();start($('parent').value.trim())});const p=localStorage.getItem(prefix+'parent_token')||'';if(valid(p))$('parent').value=p;
+})();</script></body></html>
