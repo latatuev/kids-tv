@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<title>Kids TV · проверка YouTube</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101622;color:#edf3ff;font:16px system-ui,sans-serif}main{max-width:850px;margin:auto;padding:18px}h1{font-size:24px;margin:0 0 10px}h2{font-size:18px}p{line-height:1.4}small,.muted{color:#b8c4d9}label{display:block;margin:12px 0}select,button,textarea{font:inherit;border-radius:8px;padding:12px;color:inherit;background:#23334e;border:1px solid #51617a}select,textarea{width:100%}button{cursor:pointer;margin:4px 4px 4px 0}button:focus-visible,a:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #b8d8ff;outline-offset:3px}button.primary{background:#3268b3}button:disabled{opacity:.5;cursor:default}a{color:#b8d8ff}#player{width:min(100%,640px);aspect-ratio:16/9;min-height:200px;background:#080a0d;margin:12px 0}iframe{width:100%;height:100%;border:0}#status{min-height:48px;color:#b8d8ff}table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:14px}th,td{text-align:left;padding:9px 5px;border-bottom:1px solid #364459;overflow-wrap:anywhere}th:first-child{width:48%}.ok{color:#92e0ad}.bad{color:#ffd09b}progress{width:100%;height:10px}textarea{min-height:90px;font-family:monospace;font-size:13px}section{margin-top:22px}[hidden]{display:none!important}
+</style>
+</head>
+<body><main>
+<h1>Kids TV · проверка YouTube</h1>
+<p>Родительская диагностика. Откройте на устройстве, где смотрите Kids TV, с обычной настройкой VPN. Не меняет каталог, историю, ключи или VPN.</p>
+<p class="muted">Проверяется встроенный YouTube на том же домене GitHub Pages. Это отдельная страница, а не проверка внутри нативного приложения. Для сравнения выбирайте один и тот же режим плеера.</p>
+<label>Устройство <select id="device"><option value="ipad">iPad</option><option value="tv">Android TV / Xiaomi</option><option value="phone">Телефон</option><option value="pc">Компьютер</option></select></label>
+<label>VPN (укажите фактическое состояние) <select id="vpn"><option value="unknown">Не указано</option><option value="on">Включён</option><option value="off">Выключен</option></select></label>
+<label>Режим плеера <select id="mode"><option value="touch">iPad / сенсорный, видимая кнопка ▶</option><option value="tv">TV, автоматический запуск</option></select></label>
+<details><summary>Дополнительные видео (до 20 ID, вместо списка по умолчанию)</summary><p class="muted">По одному идентификатору YouTube из 11 символов в строке. Контрольные ролики добавятся автоматически.</p><textarea id="extra" maxlength="260" placeholder="ID ролика"></textarea></details>
+<div><button class="primary" id="start">Начать проверку</button><button id="stop" disabled>Остановить</button><button id="skip" disabled>Пропустить текущий</button></div>
+<progress id="progress" value="0" max="1"></progress>
+<p role="status" id="status" aria-live="polite">Видео не запускаются до нажатия кнопки.</p>
+<div id="player" hidden></div>
+<div id="manual" hidden><p>Если воспроизведение не началось, нажмите ▶ непосредственно в видеоплеере. Проверка продолжится автоматически.</p><button id="play">Попробовать запуск</button></div>
+<section><h2>Результаты</h2><table><thead><tr><th>Ролик</th><th>Результат</th><th>Длительность</th></tr></thead><tbody id="rows"></tbody></table><p id="summary" role="status"></p></section>
+<section id="export" hidden><h2>Отчёт для ChatGPT</h2><p>Скопируйте один отчёт целиком и отправьте в чат. Он не содержит ключей, IP-адреса или истории просмотра.</p><button class="primary" id="copy">Копировать отчёт</button><button id="download">Сохранить JSON</button><textarea id="report" readonly aria-label="Отчёт"></textarea></section>
+<p><a href="./preview.html?parent=1">Родительский Kids TV</a> · <a href="./">Назад в Kids TV</a></p>
+</main>
+<script>
+(function(){
+'use strict';
+var $=function(id){return document.getElementById(id)};
+var CONTROL={id:'M7lc1UVf-VE',name:'Контроль: официальный пример YouTube',kind:'control'};
+var KNOWN={id:'N1RsVXdxFvM',name:'Контроль: Pingu из каталога',kind:'control'};
+var DEFAULT=[{id:'Zv5lIQPRCPY',name:'Летучий корабль'},{id:'8ec4qek1tP8',name:'Жил-был пёс'},{id:'9hDjp0C79-c',name:'Падал прошлогодний снег'},{id:'Vqx363buV2U',name:'Неуловимый Фунтик'},{id:'hT6GCq3y6JI',name:'Фунтик в цирке'},{id:'wla-lUxvWnU',name:'Фунтик — сборник (не отдельная серия)'}];
+var run=null,current=null,apiPromise=null,serial=0;
+function getAPI(){
+ if(window.YT&&window.YT.Player)return Promise.resolve(window.YT);
+ if(apiPromise)return apiPromise;
+ apiPromise=new Promise(function(resolve,reject){
+  var done=false,tag=document.createElement('script'),timer;
+  function finish(err){if(done)return;done=true;clearTimeout(timer);if(err){tag.remove();reject(Error(err))}else resolve(window.YT)}
+  window.onYouTubeIframeAPIReady=function(){if(window.YT&&window.YT.Player)finish()};
+  tag.src='https://www.youtube.com/iframe_api';tag.async=true;tag.onerror=function(){finish('api_script_error')};
+  timer=setTimeout(function(){finish(window.YT&&window.YT.Player?null:'api_timeout')},20000);
+  document.head.appendChild(tag);
+ });
+ return apiPromise;
+}
+function setStatus(s){$('status').textContent=s}
+function mkQueue(){
+ var raw=$('extra').value.trim(),ids=raw?raw.split(/\s+/):[];
+ if(ids.length>20||ids.some(function(id){return !/^[A-Za-z0-9_-]{11}$/.test(id)}))throw Error('Допустимы до 20 идентификаторов из 11 символов.');
+ var seen=new Set([CONTROL.id,KNOWN.id]);
+ var items=(ids.length?ids.map(function(id){return{id:id,name:id}}):DEFAULT).filter(function(v){if(seen.has(v.id))return false;seen.add(v.id);return true});
+ return [CONTROL,KNOWN].concat(items,[{id:CONTROL.id,name:'Контроль: повтор в конце',kind:'control'}]);
+}
+function report(){
+ if(!run)return;
+ var controls=run.results.filter(function(x){return x.kind==='control'});
+ var good=controls.some(function(x){return x.status==='playing'});
+ var bad=controls.filter(function(x){return x.status!=='playing'});
+ var same=controls.length>=2&&bad.length===controls.length&&bad.every(function(x){return x.status===bad[0].status&&x.error===bad[0].error});
+ var conclusion=same?'Контрольные видео не работают одинаково: вероятна общая проблема среды. Не исключать отдельные ролики.':good?'Есть успешный контроль. Результаты относятся к этому устройству и сети.':'Контроль пока не подтверждён.';
+ var output={schema:'kidstv-youtube-device-probe-v1',started:run.started,finished:run.finished||null,device:run.device,vpn_reported:run.vpn,mode:run.mode,origin:location.origin,environment:'separate_pages_browser',complete:run.complete||false,conclusion:conclusion,results:run.results};
+ $('summary').textContent=conclusion;
+ $('report').value=JSON.stringify(output,null,2);$('export').hidden=!run.results.length;
+}
+function row(x){
+ var tr=document.createElement('tr');
+ var labels={playing:'Воспроизведение OK',player_error:'Ошибка плеера '+x.error,api_script_error:'API недоступен',api_timeout:'API не ответил',player_timeout:'Плеер не готов',autoplay_blocked:'Нужен ручной запуск',no_progress:'Время не движется',wrong_video:'Не подтверждён ID',skipped:'Пропущено',stopped:'Остановлено',attach_error:'Ошибка подключения плеера'};
+ [x.name,labels[x.status]||x.status,x.duration_seconds?Math.floor(x.duration_seconds/60)+':'+String(Math.floor(x.duration_seconds%60)).padStart(2,'0'):'—'].forEach(function(t,i){var td=document.createElement('td');td.textContent=t;if(i===1)td.className=x.status==='playing'?'ok':'bad';tr.appendChild(td)});
+ $('rows').appendChild(tr);
+}
+function cleanup(c){if(!c)return;clearInterval(c.poll);clearTimeout(c.timeout);try{if(c.player)c.player.destroy()}catch(e){}$('player').replaceChildren();$('manual').hidden=true}
+function finish(c,status,code){
+ if(!run||current!==c||c.done)return;c.done=true;current=null;
+ var x={id:c.video.id,name:c.video.name,kind:c.video.kind||'candidate',status:status,error:code==null?null:code,api_ready:c.apiReady,iframe_loaded:c.loaded,player_ready:c.ready,autoplay_blocked:c.blocked,elapsed_ms:Math.round(performance.now()-c.started),duration_seconds:c.duration||null,advance_seconds:Math.round(c.advance*100)/100,video_id_confirmed:c.matched};
+ cleanup(c);run.results.push(x);row(x);$('progress').value=run.results.length;report();
+ if(run.stopping){end(false);return}
+ setTimeout(next,300);
+}
+function end(complete){
+ if(!run)return;run.complete=complete;run.finished=new Date().toISOString();run.running=false;current=null;
+ $('player').hidden=true;$('manual').hidden=true;$('start').disabled=false;$('stop').disabled=true;$('skip').disabled=true;['device','vpn','mode','extra'].forEach(function(i){$(i).disabled=false});
+ setStatus(complete?'Проверка завершена. Отправьте отчёт.':'Проверка остановлена. Частичный отчёт доступен.');report();
+}
+function next(){
+ if(!run||!run.running||run.stopping)return;
+ if(run.results.length>=run.queue.length){end(true);return}
+ var v=run.queue[run.results.length],c={video:v,started:performance.now(),done:false,loaded:false,ready:false,apiReady:false,blocked:false,duration:0,advance:0,matched:false,first:null,last:null,count:0,player:null};current=c;
+ setStatus((run.results.length+1)+' / '+run.queue.length+' · '+v.name+' · подключение YouTube');
+ $('player').hidden=false;$('manual').hidden=true;$('skip').disabled=false;
+ getAPI().then(function(YT){
+  if(current!==c||c.done)return;c.apiReady=true;
+  var frame=document.createElement('iframe');frame.id='ktv-probe-'+(++serial);frame.title=v.name;frame.allow='autoplay; encrypted-media; picture-in-picture; fullscreen';frame.allowFullscreen=true;frame.referrerPolicy='strict-origin-when-cross-origin';
+  var params=run.mode==='touch'?'autoplay=0&playsinline=1&rel=0&controls=1&fs=1&cc_load_policy=0&enablejsapi=1':'autoplay=1&playsinline=1&rel=0&controls=0&fs=0&enablejsapi=1&disablekb=1&cc_load_policy=0&iv_load_policy=3';
+  frame.onload=function(){c.loaded=true};
+  frame.src='https://www.youtube.com/embed/'+v.id+'?'+params+'&origin='+encodeURIComponent(location.origin);
+  $('player').replaceChildren(frame);
+  function requestPlay(){try{c.player.mute();c.player.playVideo()}catch(e){$('manual').hidden=false}}
+  c.timeout=setTimeout(function(){if(current!==c)return;finish(c,!c.ready?'player_timeout':c.blocked?'autoplay_blocked':c.count&& !c.matched?'wrong_video':'no_progress')},35000);
+  try{c.player=new YT.Player(frame,{events:{
+   onReady:function(e){if(current!==c)return;c.player=e.target;c.ready=true;setStatus((run.results.length+1)+' / '+run.queue.length+' · '+v.name+' · ожидаем движение видео');$('manual').hidden=false;requestPlay()},
+   onError:function(e){if(current!==c)return;finish(c,'player_error',Number(e.data))},
+   onAutoplayBlocked:function(){if(current!==c)return;c.blocked=true;$('manual').hidden=false;setStatus(v.name+' · нажмите ▶ внутри видео')},
+   onStateChange:function(e){if(current===c&&e.data===1)$('manual').hidden=true}
+  }})}catch(e){finish(c,'attach_error');return}
+  c.poll=setInterval(function(){
+   if(current!==c||!c.ready)return;
+   try{
+    var p=c.player,state=p.getPlayerState(),time=Number(p.getCurrentTime()),duration=Number(p.getDuration()),id=p.getVideoData().video_id;
+    if(Number.isFinite(duration)&&duration>0)c.duration=duration;
+    if(state!==1||!Number.isFinite(time)||id!==v.id){c.first=null;c.last=null;c.count=0;return}
+    c.matched=true;
+    if(c.first===null||time<c.last||time-c.last>2){c.first=time;c.count=1}else c.count++;
+    c.last=time;c.advance=Math.max(c.advance,time-c.first);
+    if(c.count>=4&&time-c.first>=1.5&&c.duration>0)finish(c,'playing');
+   }catch(e){}
+  },500);
+ }).catch(function(e){if(current===c)finish(c,e.message==='api_script_error'?'api_script_error':'api_timeout')});
+}
+$('start').onclick=function(){
+ if(run&&run.running)return;
+ var queue;try{queue=mkQueue()}catch(e){setStatus(e.message);return}
+ run={queue:queue,results:[],running:true,stopping:false,device:$('device').value,vpn:$('vpn').value,mode:$('mode').value,started:new Date().toISOString()};
+ $('rows').replaceChildren();$('summary').textContent='';$('export').hidden=true;$('progress').max=queue.length;$('progress').value=0;$('start').disabled=true;$('stop').disabled=false;['device','vpn','mode','extra'].forEach(function(i){$(i).disabled=true});next();
+};
+$('stop').onclick=function(){if(run&&run.running){run.stopping=true;if(current)finish(current,'stopped');else end(false)}};
+$('skip').onclick=function(){if(current)finish(current,'skipped')};
+$('play').onclick=function(){if(current&&current.player)try{current.player.mute();current.player.playVideo()}catch(e){}};
+$('copy').onclick=async function(){try{await navigator.clipboard.writeText($('report').value);$('copy').textContent='Скопировано'}catch(e){$('report').focus();$('report').select();$('copy').textContent='Выделено — скопируйте вручную'}};
+$('download').onclick=function(){var url=URL.createObjectURL(new Blob([$('report').value],{type:'application/json'}));var a=document.createElement('a');a.href=url;a.download='ktv-youtube.json';a.click();setTimeout(function(){URL.revokeObjectURL(url)},2000)};
+window.addEventListener('pagehide',function(){if(run&&run.running){run.stopping=true;if(current){current.done=true;cleanup(current);current=null}run.running=false}});
+})();
+</script></body></html>
