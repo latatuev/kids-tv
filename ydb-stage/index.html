@@ -13,7 +13,7 @@ const journal=parentView||new URLSearchParams(location.search).get('pair')==='1'
  const events=new Set(['loader_begin','loader_http','loader_bytes','loader_verified','loader_error','catalog_begin','catalog_http','catalog_error','catalog_json','poster_load','poster_error']);
  const stages=new Set(['loader','asset','catalog','json','yandex_storage','supabase_storage','youtube','inline','other','network','timeout','auth','http','integrity','size','unknown']);
  const safeId=x=>typeof x==='string'&&/^[A-Za-z0-9_.:+-]{1,100}$/.test(x);
- let memory=[],scheduled=null,sending=false,blocked=true,errors=0,posterCount=0,active=0,installed=false;
+ let memory=[],memoryOnly=false,scheduled=null,sending=false,blocked=true,errors=0,posterCount=0,active=0,installed=false;
  const stamp=()=>clock();
  function normalize(row){
   if(!row||!events.has(row.event)||!row.payload)return null;
@@ -23,8 +23,8 @@ const journal=parentView||new URLSearchParams(location.search).get('pair')==='1'
   if(typeof p.media_id==='string'&&/^[a-f0-9-]{36}$/.test(p.media_id))payload.media_id=p.media_id;
   return {at:row.at,event:row.event,payload};
  }
- function read(){try{const a=JSON.parse(storage.getItem(queueKey)||'[]');if(Array.isArray(a))return a.map(normalize).filter(Boolean).slice(-max)}catch(_){}return memory.map(normalize).filter(Boolean).slice(-max)}
- function write(a){memory=a.slice(-max);try{storage.setItem(queueKey,JSON.stringify(memory))}catch(_){}}
+ function read(){if(memoryOnly)return memory.map(normalize).filter(Boolean).slice(-max);try{const a=JSON.parse(storage.getItem(queueKey)||'[]');if(Array.isArray(a))return a.map(normalize).filter(Boolean).slice(-max)}catch(_){}return memory.map(normalize).filter(Boolean).slice(-max)}
+ function write(a){memory=a.slice(-max);try{storage.setItem(queueKey,JSON.stringify(memory));memoryOnly=false}catch(_){memoryOnly=true}}
  function record(event,stage,fields={}){try{const at=stamp(),row=normalize({at,event,payload:{...fields,event_id:makeId(),webview_session:session,device,stage}});if(row)write([...read(),row]);if(!blocked)schedule()}catch(_){}}
  function schedule(delay=5000){if(scheduled!==null)cancel(scheduled);scheduled=timer(()=>{scheduled=null;flush()},delay)}
  function begin(){blocked=true;if(scheduled!==null){cancel(scheduled);scheduled=null}}
