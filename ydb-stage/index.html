@@ -84,6 +84,17 @@ async function loadSource(d,p){
       const patched=verifiedSource.replace(oldPoster,()=>newPoster);
       const patchedHash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(patched))),x=>x.toString(16).padStart(2,'0')).join('');
       if(patchedHash!=='94ad32c643e2fea6da26665b13df0578d2a71a3c769ae37fb38f3d5dfc28057e')throw Error('poster patch digest');
+      if(!window.KidsTVAndroid&&['ipad-kids','ipad'].includes(new URLSearchParams(location.search).get('device'))){
+        try{
+          const oldLoad="    let r=null,lastError='';\n    for(let attempt=1;attempt<=3;attempt++){\n      setStatus(attempt===1?'Загрузка…':'Загрузка… попытка '+attempt+'/3');\n      const controller=new AbortController();\n      const timeout=setTimeout(()=>controller.abort(),12000);\n      try{\n        const x=await fetch(DATA_URL+'?t='+Date.now()+'&attempt='+attempt,{cache:'no-store',signal:controller.signal});\n        if(x.ok){r=x;break}\n        lastError='HTTP '+x.status;\n      }catch(e){\n        lastError=(e?.name==='AbortError')?'таймаут 12 с':String(e?.message||e);\n      }finally{\n        clearTimeout(timeout);\n      }\n      if(attempt<3)await sleep(500*attempt);\n    }\n    if(!r)throw new Error('Каталог недоступен: '+(lastError||'нет ответа'));\n    const data=await r.json();\n",newLoad="    const data=await (async()=>{\n      let lastError='';\n      for(let attempt=1;attempt<=2;attempt++){\n        const seconds=attempt===1?45:30;\n        setStatus(attempt===1?'Загрузка YDB…':'Повтор YDB… 2/2');\n        const controller=new AbortController();let timeout, retry=true;\n        try{\n          return await Promise.race([(async()=>{\n            const x=await fetch(DATA_URL+'?t='+Date.now()+'&attempt='+attempt,{cache:'no-store',signal:controller.signal});\n            if(!x.ok){retry=x.status===408||x.status===429||x.status>=500;throw Error('HTTP '+x.status);}\n            return await x.json();\n          })(),new Promise((_,reject)=>{timeout=setTimeout(()=>{reject(Error('таймаут YDB '+seconds+' с'));controller.abort();},seconds*1000);})]);\n        }catch(e){lastError=String(e?.message||e);if(!retry)break;}\n        finally{clearTimeout(timeout);}\n        if(attempt===1)await sleep(3000);\n      }\n      throw Error('Каталог YDB недоступен: '+lastError);\n    })();\n";
+          const oldLabel="IS_IPAD_KIDS?'iPad · Kids TV':IS_IOS?'iPad · Web':'Web'";
+          if(patched.split(oldLoad).length!==2||patched.split(oldLabel).length!==2)throw Error('iPad anchor');
+          const ipadPatched=patched.replace(oldLoad,()=>newLoad).replace(oldLabel,()=>"IS_IPAD_KIDS?'iPad · Kids TV · YDB':IS_IOS?'iPad · Web':'Web'");
+          const ipadHash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(ipadPatched))),x=>x.toString(16).padStart(2,'0')).join('');
+          if(ipadHash!=='da19f69e2ba5ea918ad8804188bb5bd97986b95d64a2ed78f27b4237337052e2')throw Error('iPad digest');
+          return ipadPatched;
+        }catch(_){journal?.record('loader_error','integrity');}
+      }
       return patched;
     }catch(_){journal?.record('loader_error','integrity');return verifiedSource;}
    })(),
