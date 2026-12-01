@@ -7,6 +7,57 @@ const $=id=>document.getElementById(id),parentView=new URLSearchParams(location.
 $('parent-label').hidden=!parentView;$('parent').required=parentView;
 const get=(route,key,kind,params={},signal)=>{const url=new URL(base);url.search=new URLSearchParams({route,...params});return fetch(url,{headers:{[kind==='parent'?'x-kidstv-token':'x-kidstv-device-token']:key},cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal})};
 let retryKeys=null, waitingForNetwork=false;
+const journal=parentView||new URLSearchParams(location.search).get('pair')==='1'?null:(function createStartupJournal(env){
+ const {nativeFetch,storage,document,window,clock,timer,cancel,makeId,base,device}=env;
+ const queueKey='kidstv_startup_journal_v1', session=makeId(), ttl=86400000,max=32;
+ const events=new Set(['loader_begin','loader_http','loader_bytes','loader_verified','loader_error','catalog_begin','catalog_http','catalog_error','catalog_json','poster_load','poster_error']);
+ const stages=new Set(['loader','asset','catalog','json','yandex_storage','supabase_storage','youtube','inline','other','network','timeout','auth','http','integrity','size','unknown']);
+ const safeId=x=>typeof x==='string'&&/^[A-Za-z0-9_.:+-]{1,100}$/.test(x);
+ let memory=[],memoryOnly=false,scheduled=null,sending=false,blocked=true,errors=0,posterCount=0,active=0,installed=false;
+ const stamp=()=>clock();
+ function normalize(row){
+  if(!row||!events.has(row.event)||!row.payload)return null;
+  const p=row.payload;if(!safeId(p.event_id)||!safeId(p.webview_session)||!['ipad','xiaomi','web'].includes(p.device)||!stages.has(p.stage)||!Number.isFinite(row.at)||row.at>stamp()||stamp()-row.at>ttl)return null;
+  const payload={event_id:p.event_id,webview_session:p.webview_session,device:p.device,stage:p.stage,frontend_build:'20261202.startup-journal-v1',captured_at:new Date(row.at).toISOString()};
+  for(const k of ['elapsed_ms','status','bytes','candidate_index'])if(Number.isFinite(p[k])&&p[k]>=0&&p[k]<=1e9)payload[k]=Math.round(p[k]);
+  if(typeof p.media_id==='string'&&/^[a-f0-9-]{36}$/.test(p.media_id))payload.media_id=p.media_id;
+  return {at:row.at,event:row.event,payload};
+ }
+ function read(){if(memoryOnly)return memory.map(normalize).filter(Boolean).slice(-max);try{const a=JSON.parse(storage.getItem(queueKey)||'[]');if(Array.isArray(a))return a.map(normalize).filter(Boolean).slice(-max)}catch(_){}return memory.map(normalize).filter(Boolean).slice(-max)}
+ function write(a){memory=a.slice(-max);try{storage.setItem(queueKey,JSON.stringify(memory));memoryOnly=false}catch(_){memoryOnly=true}}
+ function record(event,stage,fields={}){try{const at=stamp(),row=normalize({at,event,payload:{...fields,event_id:makeId(),webview_session:session,device,stage}});if(row)write([...read(),row]);if(!blocked)schedule()}catch(_){}}
+ function schedule(delay=5000){if(scheduled!==null)cancel(scheduled);scheduled=timer(()=>{scheduled=null;flush()},delay)}
+ function begin(){blocked=true;if(scheduled!==null){cancel(scheduled);scheduled=null}}
+ function release(){blocked=false;schedule()}
+ async function flush(){
+  if(sending||blocked||active||errors>=3)return;
+  const row=read()[0];if(!row)return;let token;
+  try{token=storage.getItem('kidstv_ydb_stage_device_token')||''}catch(_){return}
+  if(!/^[a-f0-9]{64}$/.test(token))return;
+  sending=true;let timeout;
+  try{
+   const ctrl=new AbortController();const url=new URL(base);url.search=new URLSearchParams({route:'/kids-tv-diag'});
+   const result=await Promise.race([nativeFetch(url,{method:'POST',headers:{'Content-Type':'application/json','x-kidstv-device-token':token},body:JSON.stringify({client_id:'kids-tv-startup',event:row.event,payload:row.payload}),cache:'no-store',redirect:'error',credentials:'omit',referrerPolicy:'no-referrer',signal:ctrl.signal}),new Promise((_,reject)=>{timeout=timer(()=>{ctrl.abort();reject(Error('timeout'))},6000)})]);
+   if(!result.ok){if(result.status===401||result.status===403)errors=3;throw Error('HTTP')}
+   errors=0;write(read().filter(x=>x.payload.event_id!==row.payload.event_id));if(read().length&&!blocked)schedule(2000)
+  }catch(_){errors++;if(errors<3&&!blocked)schedule(60000)}finally{cancel(timeout);sending=false}
+ }
+ function failStage(e){return e?.code&&stages.has(e.code)?e.code:e?.name==='AbortError'?'timeout':e?.name==='TypeError'?'network':'unknown'}
+ function wrapFetch(input,opt){
+  let isCatalog=false;try{const u=new URL(String(input),base);isCatalog=u.origin===new URL(base).origin&&u.pathname===new URL(base).pathname&&u.searchParams.get('route')==='/kids-tv-data'&&String(opt?.method||'GET').toUpperCase()==='GET'}catch(_){}
+  if(!isCatalog)return nativeFetch(input,opt);
+  begin();active++;const t=stamp();record('catalog_begin','catalog');
+  return nativeFetch(input,opt).then(r=>{
+   active--;record('catalog_http','catalog',{elapsed_ms:stamp()-t,status:r.status});release();
+   if(r.ok)try{const json=r.json.bind(r);r.json=async(...a)=>{begin();active++;try{const data=await json(...a);record('catalog_json','json',{elapsed_ms:stamp()-t});return data}catch(e){record('catalog_error','json',{elapsed_ms:stamp()-t});throw e}finally{active--;release()}}}catch(_){}
+   return r
+  },e=>{active--;record('catalog_error',failStage(e),{elapsed_ms:stamp()-t});release();throw e})
+ }
+ function classify(src){try{if(src.startsWith('data:'))return 'inline';const h=new URL(src).hostname;return h==='storage.yandexcloud.net'?'yandex_storage':h.endsWith('.supabase.co')?'supabase_storage':h==='i.ytimg.com'?'youtube':'other'}catch(_){return 'other'}}
+ function poster(e){try{if(posterCount>=12)return;const img=e.target;if(img?.tagName!=='IMG')return;const media=img.closest('.card[data-media-id]')?.dataset?.mediaId;if(!media||!/^[a-f0-9-]{36}$/.test(media))return;const src=img.currentSrc||img.src||'';const stage=classify(src);const timing=window.performance?.getEntriesByName(src)?.slice(-1)[0];posterCount++;record(e.type==='load'?'poster_load':'poster_error',stage,{media_id:media,elapsed_ms:timing?.duration})}catch(_){}}
+ function install(){if(installed)return;installed=true;window.fetch=wrapFetch;document.addEventListener('load',poster,true);document.addEventListener('error',poster,true);window.addEventListener('online',()=>{errors=0;if(!blocked)schedule(1000)})}
+ return {record,begin,release,install,failStage,clear:()=>write([]),flush,read,wrapFetch};
+})({nativeFetch:window.fetch.bind(window),storage:localStorage,document,window,clock:()=>Date.now(),timer:setTimeout,cancel:clearTimeout,makeId:()=>{try{return crypto.randomUUID()}catch(_){return 'j-'+Date.now()+'-'+Math.random().toString(36).slice(2)}},base,device:new URLSearchParams(location.search).get('device')==='ipad-kids'?'ipad':window.KidsTVAndroid?'xiaomi':'web'});
 function startupError(code,message,retryable=false){return Object.assign(new Error(message),{code,retryable})}
 function checkResponse(r,kind){
  if(r.ok)return;
@@ -14,14 +65,14 @@ function checkResponse(r,kind){
  throw startupError('http','Сервер Kids TV: HTTP '+r.status,r.status===408||r.status>=500);
 }
 async function loadSource(d,p){
- const ctrl=new AbortController();let timer;
+ const ctrl=new AbortController();let timer;const requestStarted=Date.now();
  try{
   return await Promise.race([
    (async()=>{
-    const r=await get('/app.js',d,'device',{},ctrl.signal);checkResponse(r,'device');
-    const buf=await r.arrayBuffer();if(buf.byteLength>1500000)throw startupError('size','Слишком большой ответ');
+    const r=await get('/app.js',d,'device',{},ctrl.signal);journal?.record('loader_http','asset',{status:r.status,elapsed_ms:Date.now()-requestStarted});checkResponse(r,'device');
+    const buf=await r.arrayBuffer();journal?.record('loader_bytes','asset',{bytes:buf.byteLength,elapsed_ms:Date.now()-requestStarted});if(buf.byteLength>1500000)throw startupError('size','Слишком большой ответ');
     const sha=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',buf)),x=>x.toString(16).padStart(2,'0')).join('');
-    if(sha!==digest)throw startupError('integrity','Версия интерфейса не совпадает');
+    if(sha!==digest)throw startupError('integrity','Версия интерфейса не совпадает');journal?.record('loader_verified','asset',{elapsed_ms:Date.now()-requestStarted});
     if(parentView){const r=await get('/kids-tv-parent',p,'parent',{api:'bootstrap'},ctrl.signal);checkResponse(r,'parent');}
     return new TextDecoder('utf-8',{fatal:true}).decode(buf);
    })(),
@@ -31,24 +82,24 @@ async function loadSource(d,p){
 }
 async function start(d,p){
  if(busy)return;busy=true;waitingForNetwork=false;retryKeys=[d,p];$('start').disabled=true;$('ktv-retry').hidden=true;document.documentElement.classList.add('ktv-starting');
- let phase='load';
+ let phase='load';const launchStarted=Date.now();journal?.begin();journal?.record('loader_begin','loader');
  try{
   if(!valid(d)||(parentView&&!valid(p)))throw startupError('auth','Проверьте тестовые ключи');
   let source;
   for(let n=1;n<=2;n++){
    $('ktv-start-message').textContent=n===1?'Загрузка медиатеки…':'Восстанавливаем соединение… (2/2)';
    try{source=await loadSource(d,p);break}
-   catch(e){if(n===2||!(e.retryable||e.name==='TypeError'||e.name==='AbortError'))throw e;await new Promise(resolve=>setTimeout(resolve,2000))}
+   catch(e){journal?.record('loader_error',journal.failStage(e),{candidate_index:n,elapsed_ms:Date.now()-launchStarted});if(n===2||!(e.retryable||e.name==='TypeError'||e.name==='AbortError'))throw e;await new Promise(resolve=>setTimeout(resolve,2000))}
   }
   phase='install';
   localStorage.setItem(prefix+'device_token',d);if(parentView)localStorage.setItem(prefix+'parent_token',p);
   window.KIDS_TV_DIRECT_URL=base;window.KIDS_TV_STAGE_ENDPOINTS=Object.fromEntries(names.map(n=>[n,base+'/'+n]));
   const script=document.createElement('script');script.textContent=source;
-  document.getElementById('kidstv-stage-login-css').remove();document.getElementById('ktv-start-css').remove();document.documentElement.classList.remove('ktv-starting');document.body.classList.remove('kidstv-stage-login');document.body.replaceChildren();document.body.appendChild(script);
+  document.getElementById('kidstv-stage-login-css').remove();document.getElementById('ktv-start-css').remove();document.documentElement.classList.remove('ktv-starting');document.body.classList.remove('kidstv-stage-login');document.body.replaceChildren();journal?.install();journal?.release();document.body.appendChild(script);
   retryKeys=null;
  }catch(e){
   busy=false;
-  if(!$('start'))return;
+  journal?.release();if(!$('start'))return;
   $('start').disabled=false;
   const msg=e.code==='timeout'?'Не удалось подключиться к Kids TV. Сервер не отвечает.':phase==='load'&&e.name==='TypeError'?'Нет соединения с Kids TV. Проверьте сеть.':String(e.message||'Ошибка');
   if(e.code==='auth'){
@@ -62,7 +113,7 @@ async function start(d,p){
 $('ktv-retry').onclick=()=>{if(retryKeys)start(...retryKeys)};
 window.addEventListener('online',()=>{if(waitingForNetwork&&!busy&&retryKeys){waitingForNetwork=false;start(...retryKeys)}});
 $('form').addEventListener('submit',e=>{e.preventDefault();start($('device').value.trim(),$('parent').value.trim())});
-$('forget').onclick=()=>{localStorage.removeItem(prefix+'device_token');localStorage.removeItem(prefix+'parent_token');$('device').value='';$('parent').value='';$('error').textContent='Тестовые ключи удалены'};
+$('forget').onclick=()=>{journal?.clear();localStorage.removeItem(prefix+'device_token');localStorage.removeItem(prefix+'parent_token');$('device').value='';$('parent').value='';$('error').textContent='Тестовые ключи удалены'};
 const d=localStorage.getItem(prefix+'device_token')||'',p=localStorage.getItem(prefix+'parent_token')||'';if(valid(d))$('device').value=d;if(parentView&&valid(p))$('parent').value=p;
 const pairParent=new URLSearchParams(location.search).get('pair')==='1';
 const pairRequest=async(action,body={},key='',ticket='')=>{
