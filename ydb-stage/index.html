@@ -18,7 +18,7 @@ const journal=parentView||new URLSearchParams(location.search).get('pair')==='1'
  function normalize(row){
   if(!row||!events.has(row.event)||!row.payload)return null;
   const p=row.payload;if(!safeId(p.event_id)||!safeId(p.webview_session)||!['ipad','xiaomi','web'].includes(p.device)||!stages.has(p.stage)||!Number.isFinite(row.at)||row.at>stamp()||stamp()-row.at>ttl)return null;
-  const payload={event_id:p.event_id,webview_session:p.webview_session,device:p.device,stage:p.stage,frontend_build:'20261202.startup-journal-v1',captured_at:new Date(row.at).toISOString()};
+  const payload={event_id:p.event_id,webview_session:p.webview_session,device:p.device,stage:p.stage,frontend_build:'20261202.startup-journal-v2',captured_at:new Date(row.at).toISOString()};
   for(const k of ['elapsed_ms','status','bytes','candidate_index'])if(Number.isFinite(p[k])&&p[k]>=0&&p[k]<=1e9)payload[k]=Math.round(p[k]);
   if(typeof p.media_id==='string'&&/^[a-f0-9-]{36}$/.test(p.media_id))payload.media_id=p.media_id;
   return {at:row.at,event:row.event,payload};
@@ -26,7 +26,7 @@ const journal=parentView||new URLSearchParams(location.search).get('pair')==='1'
  function read(){if(memoryOnly)return memory.map(normalize).filter(Boolean).slice(-max);try{const a=JSON.parse(storage.getItem(queueKey)||'[]');if(Array.isArray(a))return a.map(normalize).filter(Boolean).slice(-max)}catch(_){}return memory.map(normalize).filter(Boolean).slice(-max)}
  function write(a){memory=a.slice(-max);try{storage.setItem(queueKey,JSON.stringify(memory));memoryOnly=false}catch(_){memoryOnly=true}}
  function record(event,stage,fields={}){try{const at=stamp(),row=normalize({at,event,payload:{...fields,event_id:makeId(),webview_session:session,device,stage}});if(row)write([...read(),row]);if(!blocked)schedule()}catch(_){}}
- function schedule(delay=5000){if(scheduled!==null)cancel(scheduled);scheduled=timer(()=>{scheduled=null;flush()},delay)}
+ function schedule(delay=5000){if(scheduled!==null||sending||blocked||active||errors>=3)return;scheduled=timer(()=>{scheduled=null;flush()},delay)}
  function begin(){blocked=true;if(scheduled!==null){cancel(scheduled);scheduled=null}}
  function release(){blocked=false;schedule()}
  async function flush(){
@@ -34,13 +34,13 @@ const journal=parentView||new URLSearchParams(location.search).get('pair')==='1'
   const row=read()[0];if(!row)return;let token;
   try{token=storage.getItem('kidstv_ydb_stage_device_token')||''}catch(_){return}
   if(!/^[a-f0-9]{64}$/.test(token))return;
-  sending=true;let timeout;
+  sending=true;let timeout,nextDelay=2000;
   try{
    const ctrl=new AbortController();const url=new URL(base);url.search=new URLSearchParams({route:'/kids-tv-diag'});
-   const result=await Promise.race([nativeFetch(url,{method:'POST',headers:{'Content-Type':'application/json','x-kidstv-device-token':token},body:JSON.stringify({client_id:'kids-tv-startup',event:row.event,payload:row.payload}),cache:'no-store',redirect:'error',credentials:'omit',referrerPolicy:'no-referrer',signal:ctrl.signal}),new Promise((_,reject)=>{timeout=timer(()=>{ctrl.abort();reject(Error('timeout'))},6000)})]);
-   if(!result.ok){if(result.status===401||result.status===403)errors=3;throw Error('HTTP')}
-   errors=0;write(read().filter(x=>x.payload.event_id!==row.payload.event_id));if(read().length&&!blocked)schedule(2000)
-  }catch(_){errors++;if(errors<3&&!blocked)schedule(60000)}finally{cancel(timeout);sending=false}
+   const result=await Promise.race([(async()=>{const response=await nativeFetch(url,{method:'POST',headers:{'Content-Type':'application/json','x-kidstv-device-token':token},body:JSON.stringify({client_id:'kids-tv-startup',event:row.event,payload:row.payload}),cache:'no-store',redirect:'error',credentials:'omit',referrerPolicy:'no-referrer',signal:ctrl.signal});if(!response.ok){if(response.status===401||response.status===403)errors=3;throw Error('HTTP')}const ack=await response.json();if(ack?.ok!==true)throw Error('ack');return ack})(),new Promise((_,reject)=>{timeout=timer(()=>{ctrl.abort();reject(Error('timeout'))},20000)})]);
+   if(result.ok!==true)throw Error('ack');
+   errors=0;write(read().filter(x=>x.payload.event_id!==row.payload.event_id));
+  }catch(_){errors++;nextDelay=errors===1?10000:30000}finally{cancel(timeout);sending=false;if(read().length)schedule(nextDelay)}
  }
  function failStage(e){return e?.code&&stages.has(e.code)?e.code:e?.name==='AbortError'?'timeout':e?.name==='TypeError'?'network':'unknown'}
  function wrapFetch(input,opt){
@@ -57,7 +57,7 @@ const journal=parentView||new URLSearchParams(location.search).get('pair')==='1'
  function poster(e){try{if(posterCount>=12)return;const img=e.target;if(img?.tagName!=='IMG')return;const media=img.closest('.card[data-media-id]')?.dataset?.mediaId;if(!media||!/^[a-f0-9-]{36}$/.test(media))return;const src=img.currentSrc||img.src||'';const stage=classify(src);const timing=window.performance?.getEntriesByName(src)?.slice(-1)[0];posterCount++;record(e.type==='load'?'poster_load':'poster_error',stage,{media_id:media,elapsed_ms:timing?.duration})}catch(_){}}
  function install(){if(installed)return;installed=true;window.fetch=wrapFetch;document.addEventListener('load',poster,true);document.addEventListener('error',poster,true);window.addEventListener('online',()=>{errors=0;if(!blocked)schedule(1000)})}
  return {record,begin,release,install,failStage,clear:()=>write([]),flush,read,wrapFetch};
-})({nativeFetch:window.fetch.bind(window),storage:localStorage,document,window,clock:()=>Date.now(),timer:setTimeout,cancel:clearTimeout,makeId:()=>{try{return crypto.randomUUID()}catch(_){return 'j-'+Date.now()+'-'+Math.random().toString(36).slice(2)}},base,device:new URLSearchParams(location.search).get('device')==='ipad-kids'?'ipad':window.KidsTVAndroid?'xiaomi':'web'});
+})({nativeFetch:window.fetch.bind(window),storage:localStorage,document,window,clock:()=>Date.now(),timer:setTimeout,cancel:clearTimeout,makeId:()=>{try{return crypto.randomUUID()}catch(_){return 'j-'+Date.now()+'-'+Math.random().toString(36).slice(2)}},base,device:window.KidsTVAndroid?'xiaomi':(['ipad-kids','ipad'].includes(new URLSearchParams(location.search).get('device'))||/iPad/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1))?'ipad':/MiTV-AFMU1|Android TV|AFT/i.test(navigator.userAgent)?'xiaomi':'web'});
 function startupError(code,message,retryable=false){return Object.assign(new Error(message),{code,retryable})}
 function checkResponse(r,kind){
  if(r.ok)return;
