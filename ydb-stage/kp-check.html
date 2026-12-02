@@ -1,0 +1,21 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Kids TV — проверка KinoPub</title><style>body{font:18px system-ui,sans-serif;margin:24px;line-height:1.5;max-width:800px}button{font:inherit;padding:12px 20px}pre{white-space:pre-wrap;background:#eee;color:#222;padding:16px;border-radius:12px}a{color:inherit}</style></head><body><h1>Проверка KinoPub</h1><p>Три прямых запроса к API. Настройки Kids TV, авторизация и каталог не изменяются. Реальные ключи не используются. Результат остаётся на экране.</p><button id="start">Проверить соединение</button><pre id="results" aria-live="polite">Нажмите кнопку.</pre><p>HTTP 401 или 403 в последней проверке означает, что браузер смог прочитать ответ API на запрос с недействительным тестовым токеном, но не подтверждает вход в аккаунт.</p><a href="./?device=ipad-kids">Вернуться в Kids TV</a><script>const rows=document.getElementById("results"), button=document.getElementById("start");
+const root="https://api.service-kp.com";
+const probes=[
+ {label:"HTTPS / no-cors",url:root+"/",opts:{mode:"no-cors"}},
+ {label:"CORS / GET",url:root+"/",opts:{mode:"cors"}},
+ {label:"CORS / Authorization (тестовый, недействительный токен)",url:root+"/v1/items",opts:{mode:"cors",headers:{Authorization:"Bearer diagnostic-invalid"}}}
+];
+async function probe(p){
+ const c=new AbortController(),t=performance.now();let timeout=false;
+ const timer=setTimeout(()=>{timeout=true;c.abort()},12000);
+ try{const r=await fetch(p.url,{...p.opts,credentials:"omit",cache:"no-store",redirect:"error",signal:c.signal});
+ return {label:p.label,result:r.type==="opaque"?"Ответ получен, HTTP скрыт браузером":"HTTP "+r.status,ms:Math.round(performance.now()-t)};
+ }catch(e){return {label:p.label,result:timeout?"Тайм-аут":"Сеть / TLS / CORS / перенаправление",ms:Math.round(performance.now()-t)}}
+ finally{clearTimeout(timer)}
+}
+async function run(){
+ button.disabled=true;rows.textContent="Проверка…";
+ try{const data=await Promise.all(probes.map(probe));rows.textContent=data.map(x=>x.label+"\n"+x.result+" · "+x.ms+" мс").join("\n\n");}
+ finally{button.disabled=false}
+}
+button.addEventListener("click",run);</script></body></html>
