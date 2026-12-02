@@ -108,7 +108,15 @@ async function loadSource(d,p){
               }
               const fallbackHash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(fallbackPatched))),x=>x.toString(16).padStart(2,'0')).join('');
               if(fallbackHash!=='f649ef1f960e50eb68d828cd1c74f6f1a020b4dabfbaed2338509370a0bfd01a')throw Error('KinoPub fallback digest');
-              return fallbackPatched;
+              // Only after all prior exact-source digest checks pass.
+              let directPatched=fallbackPatched;
+              try{
+                for(const [before,after] of [["  async function kpFetch(target,opt={}){","  function ipadKpRequest(target,opt,signal){\n    const method=String(opt?.method||'GET').toUpperCase();\n    let headers,body;\n    if(method==='POST'&&target==='https://api.service-kp.com/oauth2/device'){\n      if(typeof opt.body!=='string'||opt.headers?.['Content-Type']!=='application/x-www-form-urlencoded')throw Error('Invalid OAuth request');\n      headers={'Content-Type':'application/x-www-form-urlencoded'};body=opt.body;\n    }else if(method==='GET'&&/^https:\\/\\/api\\.service-kp\\.com\\/v1\\/items\\/[a-zA-Z0-9_-]+(?:\\?[^#]*)?$/.test(target)){\n      const auth=opt.headers?.Authorization;\n      if(typeof auth!=='string'||!/^Bearer [^\\s]+$/.test(auth))throw Error('Invalid provider authorization');\n      headers={Authorization:auth};\n    }else throw Error('Invalid provider route');\n    return fetch(target,{method,headers,...(body===undefined?{}:{body}),mode:'cors',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store',signal});\n  }\n  async function kpFetch(target,opt={}){"],["        const r=await fetch(KP_PROXY+target,{...opt,cache:'no-store',signal:controller.signal});","        const r=await ipadKpRequest(target,opt,controller.signal);"],["IS_IPAD_KIDS?'iPad · Kids TV · YDB':IS_IOS?'iPad · Web':'Web'","IS_IPAD_KIDS?'iPad · Kids TV · YDB · KP direct':IS_IOS?'iPad · Web':'Web'"]]){
+                  if(directPatched.split(before).length!==2)throw Error('KinoPub direct anchor');
+                  directPatched=directPatched.replace(before,()=>after);
+                }
+                return directPatched;
+              }catch(_){journal?.record('loader_error','integrity');return fallbackPatched;}
             }catch(_){journal?.record('loader_error','integrity');return kpPatched;}
           }catch(_){journal?.record('loader_error','integrity');return ipadPatched;}
         }catch(_){journal?.record('loader_error','integrity');}
