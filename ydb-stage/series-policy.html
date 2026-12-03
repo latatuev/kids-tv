@@ -1,0 +1,40 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Kids TV — разрешение серий</title><style>body{font:16px system-ui,sans-serif;background:#101827;color:#f4f7fc;margin:0}main{max-width:980px;margin:auto;padding:20px}a{color:#d7e7ff}h1{font-size:26px}p{line-height:1.45}header{display:flex;gap:10px;flex-wrap:wrap}input,select,button{font:inherit;padding:12px;border-radius:10px;border:1px solid #526784;background:#243650;color:white}input{flex:1;min-width:180px}button{cursor:pointer}button:disabled{opacity:.45}article{display:grid;gap:8px;padding:16px;border:1px solid #465875;background:#1b2a40;border-radius:14px}article p{margin:0}article small{color:#bdcae0}article button{justify-self:start}#list{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}#status{min-height:48px;color:#dbe8fc}</style></head><body><main><a href="./?parent=1">← Родительский раздел</a><h1>Все серии KinoPub</h1><p>Разрешение относится ко всему сериалу, включая будущие серии. Оно не меняет оценки детей, скрытые карточки и отдельно отобранные коллекции. Без разрешения запускается первая серия без выбора остальных.</p><header><input id="search" type="search" placeholder="Название сериала" aria-label="Найти сериал"><select id="filter" aria-label="Фильтр"><option value="all">Все сериалы</option><option value="allowed">Разрешены все серии</option><option value="review">Можно разрешить</option></select><button id="reload" type="button">Обновить</button></header><p id="status" role="status"></p><div id="list"></div></main><script>const BASE='https://functions.yandexcloud.net/d4e59p4ua3qvku8q013q',FIELD='kp_episode_policy_v1';
+const status=document.getElementById('status'),list=document.getElementById('list'),search=document.getElementById('search'),filter=document.getElementById('filter'),reload=document.getElementById('reload');
+let rows=[],busy=false,notice='';
+function credential(){const k=localStorage.getItem('kidstv_ydb_stage_parent_token')||'';if(!/^[a-f0-9]{64}$/.test(k))throw Error('Сначала откройте родительский раздел Kids TV');return k;}
+async function request(api,body){
+ const h={'x-kidstv-token':credential()};const u=BASE+'?route=%2Fkids-tv-parent&api='+encodeURIComponent(api);
+ if(body){h['Content-Type']='application/json';h['x-request-id']=crypto.randomUUID();}
+ const c=new AbortController();let timer;
+ try{return await Promise.race([(async()=>{const r=await fetch(u,{method:body?'POST':'GET',headers:h,...(body?{body:JSON.stringify(body)}:{}),mode:'cors',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store',signal:c.signal});if(!r.ok)throw Error('HTTP '+r.status);return r.json()})(),new Promise((_,reject)=>{timer=setTimeout(()=>{reject(Error('Тайм-аут'));c.abort()},18000)})]);}
+ finally{clearTimeout(timer)}
+}
+function valid(row){return row&&typeof row.media_id==='string'&&typeof row.title==='string'&&/^\d{1,20}$/.test(row.provider_id)&&typeof row.allowed==='boolean'&&typeof row.explicit==='boolean'&&typeof row.eligible==='boolean'}
+function render(){
+ list.replaceChildren();const q=search.value.trim().toLocaleLowerCase('ru');const mode=filter.value;
+ const selected=rows.filter(r=>(!q||r.title.toLocaleLowerCase('ru').includes(q))&&(mode==='all'||(mode==='allowed'&&r.allowed)||(mode==='review'&&!r.allowed&&r.eligible)));
+ for(const r of selected){
+  const card=document.createElement('article'),title=document.createElement('strong');title.textContent=r.title+(r.year?' · '+r.year:'');card.append(title);
+  const info=document.createElement('p');info.textContent=r.allowed?'Все серии разрешены':r.eligible?'Первая серия без выбора остальных':'Недоступно по настройкам каталога';card.append(info);
+  const scores=document.createElement('small');scores.textContent=['ilyusha','sonya','leva'].map((k,i)=>['Илюша','Соня','Лёва'][i]+': '+(r.scores?.[k]??'—')).join(' · ');card.append(scores);
+  const b=document.createElement('button');b.type='button';b.disabled=busy||(!r.eligible&&!r.allowed);b.textContent=r.allowed?'Отозвать разрешение':'Разрешить все серии';b.addEventListener('click',()=>change(r));card.append(b);list.append(card);
+ }
+ status.textContent=notice||('Сериалов: '+rows.length+' · все серии разрешены: '+rows.filter(r=>r.allowed).length+' · показано: '+selected.length);reload.disabled=busy;
+}
+async function refresh(){
+ const j=await request('episode-policy');if(j.schema!==FIELD||!Array.isArray(j.series)||j.series.some(x=>!valid(x))||new Set(j.series.map(x=>x.media_id)).size!==j.series.length)throw Error('Несовместимая версия API');
+ rows=j.series.slice().sort((a,b)=>a.title.localeCompare(b.title,'ru'));
+}
+async function load(){if(busy)return;busy=true;notice='Загрузка…';render();try{await refresh();notice=''}catch(e){rows=[];notice='Не удалось получить настройки: '+e.message}finally{busy=false;render()}}
+async function change(row){
+ if(busy)return;const allowed=!row.allowed;
+ if(!confirm((allowed?'Разрешить все текущие и будущие серии «':'Отозвать разрешение всех серий «')+row.title+'»? Возрастные оценки и ограничения каталога сохраняются.'))return;
+ busy=true;notice='Проверка актуального разрешения…';render();
+ try{await refresh();const current=rows.find(x=>x.media_id===row.media_id);if(!current||current.provider_id!==row.provider_id||current.allowed!==row.allowed||current.explicit!==row.explicit||(allowed&&!current.eligible))throw Error('Настройка уже изменилась; проверьте список');
+ const result=await request('action',{action:'set_episode_policy',media_id:row.media_id,provider_id:row.provider_id,allowed,expected_allowed:row.allowed,expected_explicit:row.explicit});
+ if(result.ok!==true||result.media_id!==row.media_id||result.policy?.allowed!==allowed)throw Error('Запись не подтверждена');
+ await refresh();notice='Настройка сохранена';
+ }catch(e){notice='Изменение не подтверждено: '+e.message+'. Повторной автоматической записи нет. Обновите список.';rows=[];}
+ finally{busy=false;render()}
+}
+search.addEventListener('input',render);filter.addEventListener('change',render);reload.addEventListener('click',load);load();</script></body></html>
