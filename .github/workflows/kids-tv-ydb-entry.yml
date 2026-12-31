@@ -6,12 +6,14 @@ on:
       - index.html
       - selection/preview.html
       - ydb-stage/index.html
+      - tests/catalog-scores.mjs
       - .github/workflows/kids-tv-ydb-entry.yml
   pull_request:
     paths:
       - index.html
       - selection/preview.html
       - ydb-stage/index.html
+      - tests/catalog-scores.mjs
       - .github/workflows/kids-tv-ydb-entry.yml
 permissions:
   contents: read
@@ -23,6 +25,7 @@ jobs:
         browser: [chromium, webkit]
     steps:
       - uses: actions/checkout@v4
+      - run: node --test tests/catalog-scores.mjs
       - run: npm install --no-save playwright && npx playwright install --with-deps ${{ matrix.browser }}
       - name: Check entry points with an unpaired browser
         env:

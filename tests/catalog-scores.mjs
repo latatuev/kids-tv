@@ -43,5 +43,7 @@ test('a new series qualifies only through a common playable episode', () => {
   assert.deepEqual(Array.from(first.top,m=>m.id), ['new']);
   assert.deepEqual(Array.from(first.entries('episodes'),m=>m.id), ['shared']);
   items.push({collection_id:'episodes',media_id:'shared',enabled:false});
-  assert.equal(catalog(rows,collections,items)(pair).eligible.size,0);
+  const disabled = catalog(rows,collections,items)(pair);
+  assert.equal(disabled.top.length,0);
+  assert.equal(disabled.entries('episodes').length,0);
 });
