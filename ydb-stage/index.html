@@ -172,6 +172,144 @@ function playNfbShort(m){
  frame.src=url;frame.focus();
  return true;
 }
+function scorePasses(media, profiles) {
+  if (!profiles.length) return false;
+  const minimum = profiles.length === 1 ? 7 : 3;
+  return profiles.every(profile => {
+    const raw = media.meta?.child_scores?.[profile];
+    if (typeof raw !== 'number' && !(typeof raw === 'string' && raw.trim())) return false;
+    const value = Number(raw);
+    return Number.isFinite(value) && value >= minimum && value <= 10;
+  });
+}
+
+function audienceCatalog(profiles) {
+  const key = profiles.join('|');
+  const previous = audienceCatalog.last;
+  if (previous && previous.media === state.media && previous.items === state.items &&
+      previous.collections === state.collections && previous.key === key) return previous.result;
+
+  const media = new Map(state.media.map(row => [row.id, row]));
+  const collections = new Map(state.collections.filter(c => c.enabled !== false).map(c => [c.slug, c]));
+  const slugOf = row => row.source?.youtube_collection?.slug || row.source?.rutube_collection?.slug;
+  const collectionsById = new Map([...collections.values()].map(c => [c.id,c]));
+  const groups = new Map(state.media.filter(slugOf).map(row => [slugOf(row), row]));
+  const members = new Map();
+  const linked = new Set();
+  const children = new Set();
+  function add(collection, row) {
+    if (!collection || !row) return;
+    if (!members.has(collection.id)) members.set(collection.id, new Set());
+    members.get(collection.id).add(row);
+  }
+  for (const link of [...state.items].sort((a,b) => Number(a.sort_order || 0) - Number(b.sort_order || 0))) {
+    linked.add(link.collection_id + '/' + link.media_id);
+    const collection = collectionsById.get(link.collection_id);
+    if (!collection || collection.enabled === false || !groups.has(collection.slug)) continue;
+    const row = media.get(link.media_id);
+    if (!row || groups.get(collection.slug).id === row.id) continue;
+    children.add(row.id);
+    if (link.enabled !== false) add(collection, row);
+  }
+  for (const row of state.media) {
+    const parent = media.get(row.parent_media_id);
+    const slug = (parent && slugOf(parent)) || row.meta?.parent_series;
+    const collection = collections.get(slug);
+    if (collection && groups.has(slug) && groups.get(slug).id !== row.id) {
+      children.add(row.id);
+      if (!linked.has(collection.id + '/' + row.id)) add(collection, row);
+    }
+  }
+  const hidden = ['manual_hide','manual_hidden','manually_hidden','manual_blocked','hide_from_children','hidden_for_kids','technical_test'];
+  const eligible = new Set();
+  const ready = state.media.filter(row => {
+    const meta = row.meta || {};
+    return row.enabled !== false && (row.content_kind || 'video') === 'video' &&
+      (meta.publication_status || 'published') === 'published' && meta.lifecycle?.catalog_status !== 'hidden' &&
+      meta.child_playback_ready !== false && !hidden.some(flag => meta[flag] === true);
+  });
+  for (const row of ready) {
+    const src = row.source || {};
+    const playable = (src.youtube?.video_id && src.youtube.embed_allowed !== false) || src.rutube?.video_id ||
+      src.nfb?.embed_url || src.vk?.url || ((src.kinopub?.id || row.kinopub_id) &&
+      !['unmatched','ambiguous'].includes(row.kinopub_match_status));
+    if (!slugOf(row) && playable && scorePasses(row, profiles)) eligible.add(row.id);
+  }
+  // Propagate from real playable leaves. A circular or empty menu cannot qualify itself.
+  const menus = ready.filter(slugOf);
+  let size;
+  do {
+    size = eligible.size;
+    for (const row of menus) {
+      const col = collections.get(slugOf(row));
+      if (col && [...(members.get(col.id) || [])].some(child => eligible.has(child.id))) eligible.add(row.id);
+    }
+  } while (size !== eligible.size);
+  const top = ready.filter(row => eligible.has(row.id) && !children.has(row.id));
+  const result = {eligible, top, entries: id => [...(members.get(id) || [])].filter(row => eligible.has(row.id))};
+  audienceCatalog.last = {media:state.media, items:state.items, collections:state.collections, key, result};
+  return result;
+}
+
+function applyAudiencePolicy(source) {
+  function replace(from, to) {
+    const pos = source.indexOf(from);
+    if (pos < 0 || source.indexOf(from, pos + from.length) !== -1) throw Error('Несовместимая версия каталога: '+from.slice(0,55));
+    source = source.slice(0,pos) + to + source.slice(pos+from.length);
+  }
+  function section(start,end,to) {
+    const a=source.indexOf(start), b=source.indexOf(end,a+start.length);
+    if(a<0 || b<0) throw Error('Не найден раздел '+start);
+    replace(source.slice(a,b),to);
+  }
+  const audience = 'state.adultQuick ? state.adultQuickProfiles : [state.activeProfile]';
+  section('  function adultVisibleIds(', '  function adultScore(', scorePasses.toString()+'\n'+audienceCatalog.toString()+
+    '\n  function adultVisibleIds(profiles){return audienceCatalog(profiles).eligible;}\n');
+  section('  function adultMediaSuitable(', '    list.sort((a,b)=>', `  function adultMediaSuitable(m,profiles=state.adultQuickProfiles){
+    return audienceCatalog(profiles).eligible.has(m.id);
+  }
+  function adultCandidates(profiles,limit=12){
+    const selected=profiles, list=[...audienceCatalog(profiles).top];
+`);
+  section('    const allItems=state.items','    document.getElementById(\'pageTitle\').textContent=lc.parent',`    const list=audienceCatalog(state.adultQuickProfiles).entries(col.id);
+    const hiddenForAudience=Math.max(0,state.items.filter(i=>i.collection_id===col.id&&i.enabled!==false).length-list.length);
+\n`);
+  section('      const list=state.items','      if(!list.length){', '      const list=audienceCatalog('+audience+').entries(col.id);\n');
+  replace('const list=ids.map(id=>mediaById.get(id)).filter(Boolean);','const list=ids.filter(id=>audienceCatalog('+audience+').eligible.has(id)).map(id=>mediaById.get(id));');
+  section('    const cols=state.collections.filter(', '    const familyApprovedIds=', `    const policy=audienceCatalog([state.activeProfile]);
+    const cols=state.collections.filter(c=>c.enabled!==false&&!c.display?.hidden&&(!c.display?.profile||c.display.profile===state.activeProfile));
+    let automatic=cols.find(c=>c.display?.auto_generated);
+    if(!automatic){
+      automatic={id:'score-recommendations',title:'По оценкам',display:{auto_generated:true}};
+      cols.push(automatic);
+    }
+    const manual=new Set(cols.filter(c=>!c.display?.auto_generated).map(c=>c.id));
+    const listed=new Set(state.items.filter(i=>i.enabled!==false&&manual.has(i.collection_id)).map(i=>i.media_id));
+    const topIds=new Set(policy.top.map(m=>m.id));
+`);
+  section('      const list=state.items','      if(col.display?.auto_generated)',`      const list=(col===automatic ? policy.top.filter(m=>!listed.has(m.id)) :
+        state.items.filter(i=>i.enabled!==false&&i.collection_id===col.id&&topIds.has(i.media_id))
+          .sort((a,b)=>Number(a.sort_order)-Number(b.sort_order)).map(i=>mediaById.get(i.media_id)))
+        .filter(m=>!familyApprovedIds.has(m.id));
+\n`);
+  replace('!familyApprovedForAudience(m,[state.activeProfile]));','audienceCatalog([state.activeProfile]).eligible.has(m.id)&&!familyApprovedForAudience(m,[state.activeProfile]));');
+  section('    const active=new Set(state.collections.filter(c=>c.enabled!==false&&!c.display?.hidden&&','    const approved=state.media.filter(', '');
+  section('        const map=new Map(state.media.map(x=>[x.id,x]));\n        const entries=state.items.filter(', '        if(entries.length>1)', '        const entries=audienceCatalog('+audience+').entries(col.id);\n');
+  replace('m.enabled!==false&&visibleIds.has(m.id)&&','audienceCatalog([profile]).eligible.has(m.id)&&');
+  section('    const playable=state.items','    if(playable.length===1','    const playable=audienceCatalog('+audience+').entries(col.id);\n');
+  replace('if(playable.length===1 &&','if(playable.length===1 && !playable[0].source?.youtube_collection && !playable[0].source?.rutube_collection &&');
+  section('    const profiles=Array.isArray(ctx?.profiles)?ctx.profiles:state.adultQuickProfiles;', '\n  }\n',`    const profiles=${audience};
+    if(IS_IPAD_KIDS&&!ipadCuratedContextCurrent(ctx,profiles))return [];
+    return audienceCatalog(profiles).entries(collectionId).filter(x=>x.source?.youtube?.video_id);`);
+  if(source.includes('function ipadEpisodeScoresAllowed(')){
+    section('    const min=profiles.length>1?6:5;', '\n  }','    return scorePasses(m,profiles);');
+    replace('!ipadCuratedEpisodeAllowed(parent,profiles)||!adultVisibleIds(profiles).has(parent.id)','!adultVisibleIds(profiles).has(parent.id)');
+    section('    const allowedCollections=new Set(data.collections.filter(', '    const policy=meta.kp_episode_policy_v1;', '');
+  }
+  replace('async function openMedia(m,options={}){','async function openMedia(m,options={}){\n    if((m?.content_kind||"video")==="video"&&!audienceCatalog('+audience+').eligible.has(m.id)){setStatus("Для выбранных детей недоступно");return;}');
+  return source;
+}
+
 async function loadSource(d,p){
  const source=await loadBaseSource(d,p);
  if(parentView)return source;
@@ -179,9 +317,9 @@ async function loadSource(d,p){
  const back='window.kidsTvHandleBack=function(){';
  const label="}else if(!m?.source?.youtube&&!m?.source?.youtube_collection";
  if(![open,back,label].every(marker=>source.split(marker).length===2))throw startupError('integrity','Не удалось подключить плеер NFB');
- return source.replace(open,()=>playNfbShort.toString()+'\n'+open+'\n    if(playNfbShort(m))return;')
+ return applyAudiencePolicy(source.replace(open,()=>playNfbShort.toString()+'\n'+open+'\n    if(playNfbShort(m))return;')
    .replace(back,back+"\n    const nfb=document.getElementById('ktv-nfb-dialog');if(nfb){nfb.close();return true;}")
-   .replace(label,"}else if(!m?.source?.nfb&&!m?.source?.youtube&&!m?.source?.youtube_collection");
+   .replace(label,"}else if(!m?.source?.nfb&&!m?.source?.youtube&&!m?.source?.youtube_collection"));
 }
 async function start(d,p){
  if(busy)return;busy=true;waitingForNetwork=false;retryKeys=[d,p];$('start').disabled=true;$('ktv-retry').hidden=true;document.documentElement.classList.add('ktv-starting');
