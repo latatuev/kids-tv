@@ -1,0 +1,53 @@
+name: Kids TV YDB web entry
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - index.html
+      - selection/preview.html
+      - ydb-stage/index.html
+      - .github/workflows/kids-tv-ydb-entry.yml
+  pull_request:
+    paths:
+      - index.html
+      - selection/preview.html
+      - ydb-stage/index.html
+      - .github/workflows/kids-tv-ydb-entry.yml
+permissions:
+  contents: read
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        browser: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install --no-save playwright && npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Check entry points with an unpaired browser
+        env:
+          BROWSER: ${{ matrix.browser }}
+        run: |
+          python -m http.server 8765 --bind 127.0.0.1 >/dev/null 2>&1 &
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {chromium, webkit} from 'playwright';
+          const browser = await ({chromium, webkit}[process.env.BROWSER]).launch();
+          try {
+            const page = await browser.newPage();
+            const errors = [];
+            page.on('pageerror', error => errors.push(error.message));
+            const origin = 'http://127.0.0.1:8765';
+            const requests = [];
+            page.on('request', request => requests.push(new URL(request.url()).origin));
+            await page.goto(origin + '/?device=ipad-kids&parent=1#catalog');
+            await page.waitForURL(origin + '/ydb-stage/?device=ipad-kids&parent=1#catalog');
+            await page.locator('#parent').waitFor({state:'visible'});
+            await page.goto(origin + '/selection/preview.html');
+            await page.getByRole('link', {name:'Открыть Kids TV'}).waitFor();
+            assert(requests.every(host => host === origin));
+            assert.deepEqual(errors, []);
+          } finally {
+            await browser.close();
+          }
+          JS

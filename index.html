@@ -12,6 +12,12 @@
 </head>
 <body style="margin:0;background:#101114;color:#fff;font-family:Arial,Helvetica,sans-serif">
   <div style="padding:32px 42px;font-size:22px">Kids TV · загрузка…</div>
-  <script src="https://cmgdmsqcxrbwxghydmtb.supabase.co/functions/v1/kids-tv-app"></script>
+  <script>
+    const target = new URL('./ydb-stage/', location.href);
+    target.search = location.search;
+    target.hash = location.hash;
+    location.replace(target.href);
+  </script>
+  <noscript><a href="./ydb-stage/">Открыть Kids TV</a></noscript>
 </body>
 </html>

@@ -22,7 +22,7 @@ button[aria-pressed=true]{background:#29416f;color:white}
 <p class="small">Данные загружаются из действующей медиатеки. После изменения оценок обнови страницу. Сама страница не управляет Kids TV на устройствах.</p>
 <script>
 "use strict";
-const endpoint="https://cmgdmsqcxrbwxghydmtb.supabase.co/functions/v1/kids-tv-data";
+const endpoint="https://functions.yandexcloud.net/d4e59p4ua3qvku8q013q?route=/kids-tv-data";
 const names={ilyusha:"Илюша",sonya:"Соня",leva:"Лёва"};
 let data=null,active="ilyusha";
 const $=id=>document.getElementById(id);
@@ -73,7 +73,14 @@ function render(){
 }
 controls();
 (async()=>{
- try{const r=await fetch(endpoint,{cache:"no-store"});if(!r.ok)throw Error("HTTP "+r.status);
+ try{
+ const token=localStorage.getItem("kidstv_ydb_stage_device_token");
+ if(!/^[a-f0-9]{64}$/.test(token||"")){
+   $("status").textContent="Для просмотра подборок откройте Kids TV и подключите это устройство.";
+   add("a","Открыть Kids TV",$("err"),{href:"../ydb-stage/"});
+   return;
+ }
+ const r=await fetch(endpoint,{cache:"no-store",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer",headers:{"x-kidstv-device-token":token}});if(!r.ok)throw Error("HTTP "+r.status);
  data=await r.json();if(data.error)throw Error(data.error);render();
  }catch(e){$("status").textContent="Не удалось загрузить данные";$("err").textContent=String(e.message||e)}
 })();

@@ -32,9 +32,10 @@ jobs:
           "https://image.tmdb.org/t/p/original/z9MYzXMqPPa9pLlxH41jc1QwWbS.jpg",
           "https://static.kinoafisha.info/k/articles/1200/upload/articles/885646352492.jpg"]
           s=requests.Session();s.headers.update({"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/150.0.0.0 Safari/537.36","Accept":"image/avif,image/webp,image/apng,image/*,*/*;q=0.8"})
+          posters={'29a5d1c3-90e8-4715-9848-51cc5c08d4a5': 'https://storage.yandexcloud.net/kidstv-posters-b1gfutvv82jq7d1rvh89/kidstv/posters/v1/bd96be15d74b15f39401f362d4e830e936b8a237c3f1e9fea1c96f7ce092565c.jpg', '4ad18540-7eda-4081-9ab4-05a33b2afd4e': 'https://storage.yandexcloud.net/kidstv-posters-b1gfutvv82jq7d1rvh89/kidstv/posters/v1/266478bf8fe675d0feaef923a5104bae21fa6f722a6cd4c415efd40901d50aec.jpg', 'f498ed54-6f0a-4aa1-9ff5-3b201f63ff2e': 'https://storage.yandexcloud.net/kidstv-posters-b1gfutvv82jq7d1rvh89/kidstv/posters/v1/768851918a9b2025638ba4bfb9cb2ce72a8dc0e9559ad439e3a53a7dc6393820.webp', 'd7eb03a8-1006-4dc3-9be5-c7baaf1bef2f': 'https://storage.yandexcloud.net/kidstv-posters-b1gfutvv82jq7d1rvh89/kidstv/posters/v1/67edd3a43c9003f848e65a8aec28c7c31963363b8aeeaed5620720468e9c9a8f.webp', 'e8814ea3-99de-48a8-802b-dcd5aebe0695': 'https://storage.yandexcloud.net/kidstv-posters-b1gfutvv82jq7d1rvh89/kidstv/posters/v1/8403a90efa7c56b8796b4954bd88f3e5d121c450a5089931c636a8ff6227ed04.jpg'}
           images=[];report=[]
           for i,(id,origin) in enumerate(zip(ids,origins),1):
-              proxy=f"https://cmgdmsqcxrbwxghydmtb.supabase.co/functions/v1/kids-tv-poster?id={id}"
+              proxy=posters[id]
               statuses=[];pic=None
               for name,url in [('current_kids_tv',proxy),('origin',origin)]:
                   try:
