@@ -1,8 +1,8 @@
 {
   "id": "./?device=ipad-kids",
-  "name": "Kids TV — тест YDB (iPad)",
+  "name": "Kids TV — детская медиатека",
   "short_name": "Kids TV YDB",
-  "description": "Отдельная тестовая медиатека YDB",
+  "description": "Детские профили и семейные подборки Kids TV",
   "lang": "ru",
   "start_url": "./?device=ipad-kids",
   "scope": "./",
