@@ -64,7 +64,7 @@ function checkResponse(r,kind){
  if(r.status===401)throw startupError('auth',kind==='parent'?'Родительский ключ не принят: HTTP 401':'Ключ устройства не принят: HTTP 401');
  throw startupError('http','Сервер Kids TV: HTTP '+r.status,r.status===408||r.status>=500);
 }
-async function loadSource(d,p){
+async function loadBaseSource(d,p){
  const ctrl=new AbortController();let timer;const requestStarted=Date.now();
  try{
   return await Promise.race([
@@ -134,6 +134,54 @@ async function loadSource(d,p){
    new Promise((_,reject)=>{timer=setTimeout(()=>{reject(startupError('timeout','Сервер не ответил за 15 секунд',true));ctrl.abort()},15000)})
   ]);
  }finally{clearTimeout(timer)}
+}
+// This function is installed inside the verified application's scope.
+function playNfbShort(m){
+ const url='https://www.nfb.ca/film/get-a-grip-hh15/embed/player/';
+ if(m?.id!=='44b5f9d6-cb7a-4de1-814b-ea9b0359f498'||m?.source?.nfb?.embed_url!==url)return false;
+ if(document.getElementById('ktv-nfb-dialog'))return true;
+ const previous=document.activeElement;
+ const dialog=document.createElement('dialog');
+ dialog.id='ktv-nfb-dialog';
+ dialog.setAttribute('aria-label',m.title);
+ dialog.style.cssText='position:fixed;inset:0;margin:0;padding:0;width:100%;height:100%;max-width:none;max-height:none;box-sizing:border-box;border:0;background:#101820;color:white;display:flex;flex-direction:column';
+ const back=document.createElement('button');
+ back.type='button';
+ back.textContent='Назад на полку';
+ back.style.cssText='align-self:flex-start;margin:8px 16px;padding:8px 16px;font-size:18px';
+ const frame=document.createElement('iframe');
+ frame.title=m.title;
+ frame.setAttribute('sandbox','allow-scripts allow-same-origin allow-presentation');
+ frame.allow='autoplay; fullscreen';
+ frame.allowFullscreen=true;
+ frame.referrerPolicy='strict-origin-when-cross-origin';
+ frame.style.cssText='border:0;width:100%;flex:1;min-height:0;background:black';
+ back.onclick=()=>dialog.close();
+ dialog.addEventListener('keydown',e=>{
+   if(['Escape','Backspace','BrowserBack','GoBack'].includes(e.key)){
+     e.preventDefault();e.stopPropagation();dialog.close();
+   }
+ },true);
+ dialog.addEventListener('close',()=>{
+   frame.remove();dialog.remove();
+   if(state.adultSessionActive)armAdultSession();
+   const card=document.querySelector('.card[data-media-id="'+m.id+'"]');
+   (card||previous)?.focus?.();
+ },{once:true});
+ dialog.append(back,frame);document.body.append(dialog);dialog.showModal();
+ frame.src=url;frame.focus();
+ return true;
+}
+async function loadSource(d,p){
+ const source=await loadBaseSource(d,p);
+ if(parentView)return source;
+ const open='async function openMedia(m,options={}){';
+ const back='window.kidsTvHandleBack=function(){';
+ const label="}else if(!m?.source?.youtube&&!m?.source?.youtube_collection";
+ if(![open,back,label].every(marker=>source.split(marker).length===2))throw startupError('integrity','Не удалось подключить плеер NFB');
+ return source.replace(open,()=>playNfbShort.toString()+'\n'+open+'\n    if(playNfbShort(m))return;')
+   .replace(back,back+"\n    const nfb=document.getElementById('ktv-nfb-dialog');if(nfb){nfb.close();return true;}")
+   .replace(label,"}else if(!m?.source?.nfb&&!m?.source?.youtube&&!m?.source?.youtube_collection");
 }
 async function start(d,p){
  if(busy)return;busy=true;waitingForNetwork=false;retryKeys=[d,p];$('start').disabled=true;$('ktv-retry').hidden=true;document.documentElement.classList.add('ktv-starting');
