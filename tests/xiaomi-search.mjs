@@ -8,7 +8,7 @@ try {
  const page=await browser.newPage({viewport:{width:960,height:250}});
  await page.setContent('<h1 id="pageTitle"></h1><main id="content"></main>');
  await page.addScriptTag({content:`
- const state={children:[{name:'Соня',slug:'sonya'}],media:[1,2].map(id=>({id,title:'Крот '+id,meta:{child_scores:{sonya:8}}}))};
+ const state={adultQuickProfiles:[],activeProfile:'ilyusha',children:[{name:'Соня',slug:'sonya'}],media:[1,2].map(id=>({id,title:'Крот '+id,meta:{child_scores:{sonya:8}}}))};
  function armAdultSession(){} function closeCatalogSearch(){} function setParentPoster(img){img.alt='постер'}
  function formatCardDuration(){return '12 мин'} function audienceCatalog(){return {eligible:new Set([1,2])}}
  function renderAdultQuick(){} function makeCard(m){return {click:()=>document.body.dataset.play=m.id}}
@@ -22,10 +22,14 @@ try {
  await page.locator('input').press('Enter');
  assert(await page.locator('.hit').first().evaluate(e=>e===document.activeElement));
  await page.keyboard.press('Enter');
- await page.getByRole('heading',{name:'Крот 1'}).waitFor();
- await page.getByRole('button',{name:'К результатам'}).click();
- assert(await page.locator('.hit').first().evaluate(e=>e===document.activeElement));
- await page.locator('.hit').nth(1).click();
- await page.getByRole('button',{name:'Смотреть · Соня'}).click();
- assert.equal(await page.locator('body').getAttribute('data-play'),'2');
+ assert.equal(await page.locator('body').getAttribute('data-play'),'1');
+ assert.deepEqual(await page.evaluate(()=>state.adultQuickProfiles),[]);
+ for(const profiles of [['sonya'],['sonya','leva']]){
+   await page.evaluate(p=>{state.adultQuickProfiles=p;showCatalogSearch()},profiles);
+   await page.locator('input').fill('крот');
+   await page.locator('.hit').nth(1).click();
+   assert.equal(await page.locator('body').getAttribute('data-play'),'2');
+   assert.deepEqual(await page.evaluate(()=>state.adultQuickProfiles),profiles);
+   assert.equal(await page.evaluate(()=>state.activeProfile),'ilyusha');
+ }
 } finally { await browser.close(); }
