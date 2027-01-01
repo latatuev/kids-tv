@@ -252,85 +252,114 @@ function audienceCatalog(profiles) {
 }
 
 function showCatalogSearch() {
-  const host = document.getElementById('content');
-  document.getElementById('pageTitle').textContent = 'Поиск по медиатеке';
+  const host=document.getElementById('content');
+  document.getElementById('pageTitle').textContent='Поиск по медиатеке';
   host.replaceChildren();
-  const panel = document.createElement('section');
-  panel.id = 'catalog-search';
-  const input = document.createElement('input');
-  input.type = 'search';
-  input.placeholder = 'Введите название';
-  input.setAttribute('aria-label', 'Название для поиска');
-  input.style.cssText = 'font:inherit;font-size:26px;width:min(70%,720px);padding:12px';
-  const back = document.createElement('button');
-  back.className = 'profile';
-  back.textContent = 'Назад';
-  back.onclick = closeCatalogSearch;
-  const count = document.createElement('p');
-  count.setAttribute('role','status');
-  const results = document.createElement('div');
-  panel.append(input,back,count,results);
-  host.append(panel);
-  const normalize = s => String(s || '').toLocaleLowerCase('ru').replace(/ё/g,'е').trim();
-  function update() {
-    armAdultSession();
-    const words = normalize(input.value).split(/\s+/).filter(Boolean);
-    results.replaceChildren();
-    if (!words.length) { count.textContent = 'Введите название фильма, сериала или выпуска'; return; }
-    const matches = state.media.filter(m => {
-      if (m.enabled === false) return false;
-      const title = normalize([m.title,m.original_title,m.source?.kinopub?.title].filter(Boolean).join(' '));
-      return words.every(w => title.includes(w));
-    }).sort((a,b) => a.title.localeCompare(b.title,'ru'));
-    count.textContent = matches.length ? 'Найдено: '+matches.length : 'Совпадений нет';
-    for (const m of matches) {
-      const row = document.createElement('article');
-      row.tabIndex = 0;
-      row.style.cssText = 'padding:14px;margin:6px 0;background:#242936;border-radius:12px';
-      const title = document.createElement('strong');
-      title.textContent = m.title + (m.year ? ' · '+m.year : '');
-      row.append(title);
-      const scores = document.createElement('div');
-      scores.style.cssText = 'display:flex;flex-wrap:wrap;gap:18px;margin-top:8px';
-      for (const child of state.children) {
-        const label = document.createElement('span');
-        const raw = m.meta?.child_scores?.[child.slug];
-        const value = Number(raw);
-        const known = (typeof raw==='number' || typeof raw==='string' && raw.trim()!=='') && Number.isFinite(value) && value>=0 && value<=10;
-        label.textContent = child.name+' '+(known ? value+'/10 ' : '— нет оценки');
-        if (known) {
-          const meter = document.createElement('meter');
-          meter.min=0; meter.max=10; meter.value=value;
-          meter.setAttribute('aria-label',child.name);
-          meter.style.width='65px';
-          label.append(meter);
-        }
-        scores.append(label);
+  const panel=document.createElement('section');
+  panel.id='catalog-search';
+  const style=document.createElement('style');
+  style.textContent=`
+    #catalog-search{position:fixed;inset:0;z-index:90;background:#101824;color:white;padding:2vh 3vw;box-sizing:border-box;overflow:auto}
+    #catalog-search form{display:flex;align-items:center;gap:12px}
+    #catalog-search input{flex:1;min-width:0;font:inherit;font-size:23px;padding:8px 12px}
+    #catalog-search h2,#catalog-search p{margin:6px 0}
+    #catalog-search button{font:inherit;color:inherit;background:#23364d;border-radius:10px;padding:8px;border:0}
+    #catalog-search :focus{outline:3px solid #93d4ff;outline-offset:1px}
+    #catalog-search .hits{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+    #catalog-search .hit{display:flex;align-items:center;gap:10px;text-align:left;width:100%;min-width:0}
+    #catalog-search .hit img{width:20%;height:78px;object-fit:contain}
+    #catalog-search .ratings{display:flex;flex-wrap:wrap;gap:3px 12px}
+    #catalog-search .rating{font-size:clamp(13px,1.5vw,20px);white-space:nowrap;display:inline-grid}
+    #catalog-search .blocks{display:flex;gap:2px}
+    #catalog-search .blocks i{background:#617081;width:clamp(4px,.52vw,9px);aspect-ratio:1}
+    #catalog-search .blocks i.on{background:#7de2a6}
+    #catalog-search [hidden]{display:none}
+    #catalog-search .details img{max-width:22vw;max-height:36vh;object-fit:contain}
+    #catalog-search .details button{margin:12px 8px 0 0}
+  `;
+  const form=document.createElement('form'), input=document.createElement('input');
+  input.type='search';input.enterKeyHint='search';input.placeholder='Название фильма или выпуска';
+  input.setAttribute('aria-label','Поиск по медиатеке');
+  function button(text,action){
+    const b=document.createElement('button');b.type='button';b.textContent=text;b.onclick=action;return b;
+  }
+  const back=button('Назад',closeCatalogSearch);
+  form.append(input,back);
+  const count=document.createElement('p'), results=document.createElement('div'), detail=document.createElement('section');
+  results.className='hits';detail.className='details';detail.hidden=true;count.setAttribute('role','status');
+  panel.append(style,form,count,results,detail);host.append(panel);
+  const focus=el=>{el?.focus();el?.scrollIntoView({block:'nearest'});};
+  function showResults(){input.blur();focus(results.firstElementChild||back);}
+  form.onsubmit=e=>{e.preventDefault();showResults();};
+  function poster(m){
+    const img=document.createElement('img');img.alt='';img.loading='lazy';setParentPoster(img,m);return img;
+  }
+  function ratings(m){
+    const box=document.createElement('span');box.className='ratings';
+    for(const child of state.children){
+      const raw=m.meta?.child_scores?.[child.slug], value=Number(raw);
+      const known=(typeof raw==='number'||typeof raw==='string'&&raw.trim()!=='')&&Number.isFinite(value)&&value>=0&&value<=10;
+      const label=document.createElement('span');label.className='rating';
+      label.textContent=child.name+' '+(known?value+'/10':'— нет оценки');
+      if(known){
+        const squares=document.createElement('span');squares.className='blocks';squares.setAttribute('aria-hidden','true');
+        for(let i=1;i<=10;i++){const square=document.createElement('i');if(i<=Math.round(value))square.className='on';squares.append(square);}
+        label.append(squares);
       }
-      row.append(scores);
-      results.append(row);
+      box.append(label);
+    }
+    return box;
+  }
+  function openDetails(m,row){
+    input.blur();form.hidden=count.hidden=results.hidden=true;detail.hidden=false;detail.replaceChildren();
+    const title=document.createElement('h2');title.textContent=m.title;
+    const info=document.createElement('p');info.textContent=[m.year,formatCardDuration(m)].filter(Boolean).join(' · ');
+    const description=document.createElement('p');description.textContent=m.description||m.meta?.description||'';
+    const close=button('К результатам',()=>{
+      detail.hidden=true;form.hidden=count.hidden=results.hidden=false;focus(row);
+    });
+    panel.searchBack=()=>close.click();
+    detail.append(title,poster(m),info,description,ratings(m),close);
+    for(const child of state.children){
+      if(!audienceCatalog([child.slug]).eligible.has(m.id))continue;
+      detail.append(button('Смотреть · '+child.name,()=>{
+        state.activeProfile=child.slug;state.adultQuickProfiles=[child.slug];state.adultQuickExpanded=false;
+        renderAdultQuick();makeCard(m).click();
+      }));
+    }
+    focus(close);
+  }
+  const norm=s=>String(s||'').toLocaleLowerCase('ru').replace(/ё/g,'е').trim();
+  function update(){
+    armAdultSession();results.replaceChildren();
+    const words=norm(input.value).split(/\s+/).filter(Boolean);
+    if(!words.length){count.textContent='';return;}
+    const matches=state.media.filter(m=>m.enabled!==false&&words.every(w=>norm([m.title,m.original_title,m.source?.kinopub?.title].join(' ')).includes(w))).sort((a,b)=>a.title.localeCompare(b.title,'ru'));
+    count.textContent=matches.length?'Найдено: '+matches.length:'Совпадений нет';
+    for(const m of matches){
+      const row=button('',()=>openDetails(m,row));row.className='hit';
+      const text=document.createElement('span'),title=document.createElement('strong');
+      title.textContent=m.title+(m.year?' · '+m.year:'');text.append(title,ratings(m));row.append(poster(m),text);results.append(row);
     }
   }
-  input.oninput=update;
-  input.onkeydown=e=>{if(e.key==='Enter' && !e.isComposing && results.firstChild){e.preventDefault();results.firstChild.focus();}};
-  update();
-  input.focus();
+  panel.move=key=>{
+    if(!detail.hidden){
+      const buttons=[...detail.querySelectorAll('button')],i=buttons.indexOf(document.activeElement);
+      focus(buttons[Math.max(0,Math.min(buttons.length-1,i+(['ArrowRight','ArrowDown'].includes(key)?1:-1)))]);return;
+    }
+    const rows=[...results.children],here=document.activeElement,i=rows.indexOf(here);
+    if(i<0){if(key==='ArrowDown')showResults();else if(key==='ArrowLeft')focus(input);else if(key==='ArrowRight')focus(back);return;}
+    const delta={ArrowDown:2,ArrowUp:-2,ArrowLeft:-1,ArrowRight:1}[key];
+    if(key==='ArrowUp'&&i<2)focus(input);else focus(rows[Math.min(rows.length-1,Math.max(0,i+delta))]);
+  };
+  panel.goBack=()=>{if(!detail.hidden)panel.searchBack();else if(document.activeElement===input&&input.value)showResults();else closeCatalogSearch();};
+  input.oninput=update;input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();showResults();}};
+  update();focus(input);
 }
 function closeCatalogSearch() {
   renderAdultAudiencePicker();
   setTimeout(()=>document.querySelector('[data-audience-role="search"]')?.focus(),70);
 }
-function catalogSearchMove(key) {
-  const panel=document.getElementById('catalog-search');
-  const input=panel.querySelector('input'), back=panel.querySelector('button');
-  const rows=[...panel.querySelectorAll('article')], here=document.activeElement;
-  const index=rows.indexOf(here);
-  if(key==='ArrowDown') (rows[Math.min(index+1,rows.length-1)]||back).focus();
-  if(key==='ArrowUp') (index>0?rows[index-1]:input).focus();
-  if(key==='ArrowRight' && here!==input) back.focus();
-  if(key==='ArrowLeft' && here===back) input.focus();
-}
-
 function applyAudiencePolicy(source) {
   function replace(from, to) {
     const pos = source.indexOf(from);
@@ -343,7 +372,7 @@ function applyAudiencePolicy(source) {
     replace(source.slice(a,b),to);
   }
   if (window.KidsTVAndroid) {
-    replace('  function renderAdultAudiencePicker(){', [showCatalogSearch,closeCatalogSearch,catalogSearchMove].map(f=>f.toString()).join('\n')+'\n  function renderAdultAudiencePicker(){');
+    replace('  function renderAdultAudiencePicker(){', [showCatalogSearch,closeCatalogSearch].map(f=>f.toString()).join('\n')+'\n  function renderAdultAudiencePicker(){');
     replace('    actions.append(show);', `    if(HAS_NATIVE_BRIDGE){
         const search=document.createElement('button');
         search.className='profile';
@@ -356,8 +385,8 @@ function applyAudiencePolicy(source) {
       actions.append(show);`);
     replace("picker.querySelectorAll('[data-audience-role=\"child\"]')", "picker.querySelectorAll('[data-audience-role=\"child\"],[data-audience-role=\"search\"]')");
     replace("if(role==='child'){","if(role==='child'||role==='search'){");
-    replace("window.moveFocus=function(key){","window.moveFocus=function(key){if(document.getElementById('catalog-search')){catalogSearchMove(key);return;}");
-    replace("window.kidsTvHandleBack=function(){","window.kidsTvHandleBack=function(){if(document.getElementById('catalog-search')){closeCatalogSearch();return true;}");
+    replace("window.moveFocus=function(key){","window.moveFocus=function(key){if(document.getElementById('catalog-search')){document.getElementById('catalog-search').move(key);return;}");
+    replace("window.kidsTvHandleBack=function(){","window.kidsTvHandleBack=function(){if(document.getElementById('catalog-search')){document.getElementById('catalog-search').goBack();return true;}");
     replace("    if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){", "    if(document.activeElement?.matches('#catalog-search input') && (e.isComposing || ['ArrowLeft','ArrowRight'].includes(e.key)))return;\n    if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){");
   }
   const audience = 'state.adultQuick ? state.adultQuickProfiles : [state.activeProfile]';

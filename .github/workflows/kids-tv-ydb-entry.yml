@@ -7,6 +7,7 @@ on:
       - selection/preview.html
       - ydb-stage/index.html
       - tests/catalog-scores.mjs
+      - tests/xiaomi-search.mjs
       - .github/workflows/kids-tv-ydb-entry.yml
   pull_request:
     paths:
@@ -14,6 +15,7 @@ on:
       - selection/preview.html
       - ydb-stage/index.html
       - tests/catalog-scores.mjs
+      - tests/xiaomi-search.mjs
       - .github/workflows/kids-tv-ydb-entry.yml
 permissions:
   contents: read
@@ -27,6 +29,10 @@ jobs:
       - uses: actions/checkout@v4
       - run: node --test tests/catalog-scores.mjs
       - run: npm install --no-save playwright && npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Check Xiaomi search cards
+        env:
+          BROWSER: ${{ matrix.browser }}
+        run: node tests/xiaomi-search.mjs
       - name: Check entry points with an unpaired browser
         env:
           BROWSER: ${{ matrix.browser }}

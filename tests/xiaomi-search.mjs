@@ -1,0 +1,31 @@
+import {readFileSync} from 'node:fs';
+import assert from 'node:assert/strict';
+import {chromium,webkit} from 'playwright';
+const loader=readFileSync('ydb-stage/index.html','utf8');
+const fn=loader.slice(loader.indexOf('function showCatalogSearch()'),loader.indexOf('function closeCatalogSearch()'));
+const browser=await ({chromium,webkit}[process.env.BROWSER]).launch();
+try {
+ const page=await browser.newPage({viewport:{width:960,height:250}});
+ await page.setContent('<h1 id="pageTitle"></h1><main id="content"></main>');
+ await page.addScriptTag({content:`
+ const state={children:[{name:'Соня',slug:'sonya'}],media:[1,2].map(id=>({id,title:'Крот '+id,meta:{child_scores:{sonya:8}}}))};
+ function armAdultSession(){} function closeCatalogSearch(){} function setParentPoster(img){img.alt='постер'}
+ function formatCardDuration(){return '12 мин'} function audienceCatalog(){return {eligible:new Set([1,2])}}
+ function renderAdultQuick(){} function makeCard(m){return {click:()=>document.body.dataset.play=m.id}}
+ ${fn}
+ showCatalogSearch();`});
+ await page.locator('input').fill('крот');
+ assert.equal(await page.locator('.hit img').count(),2);
+ assert.equal(await page.locator('.hit').first().locator('.blocks i').count(),10);
+ assert.equal(await page.locator('.hit').first().locator('.blocks .on').count(),8);
+ assert((await page.locator('.hit').nth(1).boundingBox()).y<150);
+ await page.locator('input').press('Enter');
+ assert(await page.locator('.hit').first().evaluate(e=>e===document.activeElement));
+ await page.keyboard.press('Enter');
+ await page.getByRole('heading',{name:'Крот 1'}).waitFor();
+ await page.getByRole('button',{name:'К результатам'}).click();
+ assert(await page.locator('.hit').first().evaluate(e=>e===document.activeElement));
+ await page.locator('.hit').nth(1).click();
+ await page.getByRole('button',{name:'Смотреть · Соня'}).click();
+ assert.equal(await page.locator('body').getAttribute('data-play'),'2');
+} finally { await browser.close(); }
