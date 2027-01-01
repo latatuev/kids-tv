@@ -22,6 +22,11 @@ try {
  assert(hit.x>=pad.x+pad.width);
  const under=await page.locator('.hit').nth(4).boundingBox();
  assert(Math.abs(under.x-pad.x)<2 && under.y>=pad.y+pad.height-1);
+ await page.getByRole('button',{name:'Найти',exact:true}).focus();
+ await page.evaluate(()=>document.querySelector('#catalog-search').move('ArrowDown'));
+ assert.equal(await page.evaluate(()=>document.activeElement.dataset.id),'5');
+ await page.evaluate(()=>document.querySelector('#catalog-search').move('ArrowUp'));
+ assert(await page.getByRole('button',{name:'Найти',exact:true}).evaluate(el=>el===document.activeElement));
  assert(await page.locator('input').evaluate(el=>el.readOnly));
  await page.locator('input').press('Enter');
  assert(await page.locator('.hit').first().evaluate(e=>e===document.activeElement));

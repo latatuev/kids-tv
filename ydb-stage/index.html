@@ -384,6 +384,7 @@ function showCatalogSearch() {
     if(k>=0){
       if(key==='ArrowRight'&&(k%7===6||k===keys.length-1)){if(rows.length)focus(rows[0]);return;}
       if(key==='ArrowUp'&&k<7){focus(input);return;}
+      if(key==='ArrowDown'&&k+7>=keys.length&&rows[4]){focus(rows[4]);return;}
       const step={ArrowDown:7,ArrowUp:-7,ArrowLeft:-1,ArrowRight:1}[key];
       focus(keys[Math.min(keys.length-1,Math.max(0,k+step))]);return;
     }
