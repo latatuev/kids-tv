@@ -10,12 +10,14 @@ try {
  await page.addScriptTag({content:`
  const state={adultQuickProfiles:[],activeProfile:'ilyusha',children:[{name:'Соня',slug:'sonya'}],media:[1,2,3,4,5,6,7,8].map(id=>({id,title:'Крот '+id,meta:{child_scores:{sonya:8}}}))};
  function discardExternalKinoPubPending(){} function armAdultSession(){} function closeCatalogSearch(){} function setParentPoster(img){img.alt='постер'}
- function formatCardDuration(){return '12 мин'} function audienceCatalog(){return {eligible:new Set([1,2])}}
+ Object.assign(state.media[7],{year:1984,source:{rutube_collection:{slug:'films'}},meta:{group_kind:'film_franchise'}});
+ function formatCardDuration(){return '12 мин'} function audienceCatalog(){return {eligible:new Set([1,2]),memberCount:slug=>slug==='films'?2:0}}
  function renderAdultQuick(){} function makeCard(m){return {click:()=>document.body.dataset.play=m.id}}
  ${fn}
  showCatalogSearch();`});
  for(const letter of 'КРОТ')await page.getByRole('button',{name:letter,exact:true}).click();
  assert.equal(await page.locator('.hit img').count(),8);
+ assert.equal(await page.locator('.hit.collection strong').innerText(),'Крот 8 · Подборка · 2 фильма');
  assert.equal(await page.locator('.hit').first().locator('.blocks i').count(),10);
  assert.equal(await page.locator('.hit').first().locator('.blocks .on').count(),8);
  const pad=await page.locator('.keypad').boundingBox(),hit=await page.locator('.hit').first().boundingBox();

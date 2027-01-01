@@ -247,7 +247,8 @@ function audienceCatalog(profiles) {
     }
   } while (size !== eligible.size);
   const top = ready.filter(row => eligible.has(row.id) && !children.has(row.id));
-  const result = {eligible, top, entries: id => [...(members.get(id) || [])].filter(row => eligible.has(row.id))};
+  const result = {eligible, top, entries: id => [...(members.get(id) || [])].filter(row => eligible.has(row.id)),
+    memberCount: slug => members.get(collections.get(slug)?.id)?.size || 0};
   audienceCatalog.last = {media:state.media, items:state.items, collections:state.collections, key, result};
   return result;
 }
@@ -272,6 +273,7 @@ function showCatalogSearch() {
     #catalog-search .hits{display:contents}
     #catalog-search .hit{display:flex;align-items:center;gap:10px;text-align:left;width:100%;min-width:0}
     #catalog-search .hit img{width:20%;height:78px;object-fit:contain}
+    #catalog-search .hit.collection{width:calc(100% - 6px);margin-bottom:6px;filter:drop-shadow(2px 2px 0 #738ba5) drop-shadow(2px 2px 0 #405671)}
     #catalog-search .ratings{display:flex;flex-wrap:wrap;gap:3px 12px}
     #catalog-search .rating{font-size:clamp(13px,1.5vw,20px);white-space:nowrap;display:inline-grid}
     #catalog-search .blocks{display:flex;gap:2px}
@@ -374,7 +376,16 @@ function showCatalogSearch() {
       const row=button('',()=>playResult(m));row.className='hit';row.dataset.id=String(m.id);
       const text=document.createElement('span'),title=document.createElement('strong');
       const group=m.source?.youtube_collection||m.source?.rutube_collection;
-      title.textContent=m.title+(group?' · подборка':'')+(m.year?' · '+m.year:'');text.append(title,ratings(m));row.append(poster(m),text);results.append(row);
+      let suffix=m.year?' · '+m.year:'';
+      if(group){
+        row.classList.add('collection');
+        const n=audienceCatalog(state.adultQuickProfiles).memberCount(group.slug);
+        const films=m.meta?.group_kind==='film_franchise';
+        const forms=films?['фильм','фильма','фильмов']:['выпуск','выпуска','выпусков'];
+        const word=n%100>=11&&n%100<=14?forms[2]:n%10===1?forms[0]:n%10>=2&&n%10<=4?forms[1]:forms[2];
+        suffix=' · Подборка'+(n?' · '+n+' '+word:'');
+      }
+      title.textContent=m.title+suffix;text.append(title,ratings(m));row.append(poster(m),text);results.append(row);
     }
   }
   panel.move=key=>{
@@ -452,6 +463,8 @@ function applyAudiencePolicy(source) {
     replace(source.slice(a,b),to);
   }
   if (window.KidsTVAndroid) {
+    replace('if(HAS_NATIVE_BRIDGE&&state.startupLocked)startupSecretKey(key);',
+      'if(HAS_NATIVE_BRIDGE&&state.startupLocked){startupSecretKey(key);if(!state.startupLocked)return;}');
     replace('  function renderAdultAudiencePicker(){', [showCatalogSearch,collectionSearchOrigin,backToCollectionSearch,closeCatalogSearch].map(f=>f.toString()).join('\n')+'\n  function renderAdultAudiencePicker(){\n    state.searchWithoutViewer=false;');
     replace('    actions.append(show);', `    if(HAS_NATIVE_BRIDGE){
         const search=document.createElement('button');
