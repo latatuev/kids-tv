@@ -8,25 +8,27 @@ try {
  const page=await browser.newPage({viewport:{width:960,height:250}});
  await page.setContent('<h1 id="pageTitle"></h1><main id="content"></main>');
  await page.addScriptTag({content:`
- const state={adultQuickProfiles:[],activeProfile:'ilyusha',children:[{name:'Соня',slug:'sonya'}],media:[1,2].map(id=>({id,title:'Крот '+id,meta:{child_scores:{sonya:8}}}))};
+ const state={adultQuickProfiles:[],activeProfile:'ilyusha',children:[{name:'Соня',slug:'sonya'}],media:[1,2,3,4,5,6,7,8].map(id=>({id,title:'Крот '+id,meta:{child_scores:{sonya:8}}}))};
  function armAdultSession(){} function closeCatalogSearch(){} function setParentPoster(img){img.alt='постер'}
  function formatCardDuration(){return '12 мин'} function audienceCatalog(){return {eligible:new Set([1,2])}}
  function renderAdultQuick(){} function makeCard(m){return {click:()=>document.body.dataset.play=m.id}}
  ${fn}
  showCatalogSearch();`});
  for(const letter of 'КРОТ')await page.getByRole('button',{name:letter,exact:true}).click();
- assert.equal(await page.locator('.hit img').count(),2);
+ assert.equal(await page.locator('.hit img').count(),8);
  assert.equal(await page.locator('.hit').first().locator('.blocks i').count(),10);
  assert.equal(await page.locator('.hit').first().locator('.blocks .on').count(),8);
  const pad=await page.locator('.keypad').boundingBox(),hit=await page.locator('.hit').first().boundingBox();
  assert(hit.x>=pad.x+pad.width);
+ const under=await page.locator('.hit').nth(4).boundingBox();
+ assert(Math.abs(under.x-pad.x)<2 && under.y>=pad.y+pad.height-1);
  assert(await page.locator('input').evaluate(el=>el.readOnly));
  await page.locator('input').press('Enter');
  assert(await page.locator('.hit').first().evaluate(e=>e===document.activeElement));
  await page.keyboard.press('Enter');
  assert.equal(await page.locator('body').getAttribute('data-play'),'1');
  assert.deepEqual(await page.evaluate(()=>state.adultQuickProfiles),[]);
- for(const profiles of [['sonya'],['sonya','leva']]){
+ for(const profiles of [[],['sonya'],['sonya','leva']]){
    await page.evaluate(p=>{state.adultQuickProfiles=p;showCatalogSearch()},profiles);
    for(const letter of 'КРОТ')await page.getByRole('button',{name:letter,exact:true}).click();
    await page.locator('.hit').nth(1).click();
@@ -34,6 +36,11 @@ try {
    assert.deepEqual(await page.evaluate(()=>state.adultQuickProfiles),profiles);
    assert.equal(await page.evaluate(()=>state.activeProfile),'ilyusha');
    await page.evaluate(()=>{showCatalogSearch();document.querySelector('#catalog-search').restore('КРОТ',2)});
+   await page.locator('.keypad button').first().focus();
+   await page.waitForFunction(()=>document.activeElement?.dataset.id==='2');
+   assert.equal(await page.locator('.hit[data-current]').getAttribute('data-id'),'2');
+   await page.keyboard.press('Enter');
+   assert.equal(await page.locator('body').getAttribute('data-play'),'2');
    assert.equal(await page.locator('input').inputValue(),'КРОТ');
    assert(await page.locator('.hit').nth(1).evaluate(e=>e===document.activeElement));
  }
