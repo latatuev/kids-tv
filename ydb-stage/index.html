@@ -345,7 +345,9 @@ function showCatalogSearch() {
     makeCard(m).click();
   }
   const norm=s=>String(s||'').toLocaleLowerCase('ru').replace(/ё/g,'е').trim();
+  let mediaVersion;
   function update(){
+    mediaVersion=state.media;
     armAdultSession();results.replaceChildren();
     const words=norm(input.value).split(/\s+/).filter(Boolean);
     if(!words.length){count.textContent='';return;}
@@ -373,6 +375,12 @@ function showCatalogSearch() {
   };
   panel.goBack=()=>{if(document.activeElement===input&&input.value)showResults();else closeCatalogSearch();};
   input.oninput=update;input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();showResults();}};
+  panel.refresh=()=>{
+    if(mediaVersion===state.media)return;
+    const id=document.activeElement?.dataset.id;
+    update();
+    if(id)focus([...results.children].find(row=>row.dataset.id===id)||keys[0]);
+  };
   input.onclick=()=>focus(keys[0]);
   keyboard();update();focus(keys[0]);
   panel.restore=(query,id)=>{
@@ -426,7 +434,19 @@ function applyAudiencePolicy(source) {
     }
     render();
     const id=pending.mediaId;`);
-    replace('    if((HAS_NATIVE_BRIDGE||IS_IPAD_KIDS)&&state.adultQuick', `    if(HAS_NATIVE_BRIDGE&&state.adultQuick&&state.adultSessionActive&&!state.localCollection&&!state.remoteView&&document.querySelector('#catalog-search,[data-adult-audience-picker]'))return;
+    replace('    if((HAS_NATIVE_BRIDGE||IS_IPAD_KIDS)&&state.adultQuick', `    if(HAS_NATIVE_BRIDGE&&state.adultQuick&&state.adultSessionActive&&!state.localCollection&&!state.remoteView){
+      const search=document.getElementById('catalog-search');
+      if(search){search.refresh();return;}
+      const picker=document.querySelector('[data-adult-audience-picker]');
+      if(picker){
+        const buttons=[...picker.querySelectorAll('[data-audience-role="child"]')];
+        if(buttons.length===state.children.length&&buttons.every((b,i)=>b.dataset.slug===state.children[i].slug))return;
+        const previous=document.activeElement?.dataset;
+        renderAdultAudiencePicker();
+        [...document.querySelectorAll('[data-audience-role]')].find(b=>b.dataset.audienceRole===previous?.audienceRole&&b.dataset.slug===previous?.slug)?.focus();
+        return;
+      }
+    }
     if((HAS_NATIVE_BRIDGE||IS_IPAD_KIDS)&&state.adultQuick`);
     replace("setTimeout(()=>choices.querySelector('.profile')?.focus(),50);","if(!box.contains(document.activeElement))choices.querySelector('.profile')?.focus();");
   }
