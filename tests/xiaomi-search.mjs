@@ -14,11 +14,13 @@ try {
  function renderAdultQuick(){} function makeCard(m){return {click:()=>document.body.dataset.play=m.id}}
  ${fn}
  showCatalogSearch();`});
- await page.locator('input').fill('крот');
+ for(const letter of 'КРОТ')await page.getByRole('button',{name:letter,exact:true}).click();
  assert.equal(await page.locator('.hit img').count(),2);
  assert.equal(await page.locator('.hit').first().locator('.blocks i').count(),10);
  assert.equal(await page.locator('.hit').first().locator('.blocks .on').count(),8);
- assert((await page.locator('.hit').nth(1).boundingBox()).y<150);
+ const pad=await page.locator('.keypad').boundingBox(),hit=await page.locator('.hit').first().boundingBox();
+ assert(hit.x>=pad.x+pad.width);
+ assert(await page.locator('input').evaluate(el=>el.readOnly));
  await page.locator('input').press('Enter');
  assert(await page.locator('.hit').first().evaluate(e=>e===document.activeElement));
  await page.keyboard.press('Enter');
@@ -26,10 +28,13 @@ try {
  assert.deepEqual(await page.evaluate(()=>state.adultQuickProfiles),[]);
  for(const profiles of [['sonya'],['sonya','leva']]){
    await page.evaluate(p=>{state.adultQuickProfiles=p;showCatalogSearch()},profiles);
-   await page.locator('input').fill('крот');
+   for(const letter of 'КРОТ')await page.getByRole('button',{name:letter,exact:true}).click();
    await page.locator('.hit').nth(1).click();
    assert.equal(await page.locator('body').getAttribute('data-play'),'2');
    assert.deepEqual(await page.evaluate(()=>state.adultQuickProfiles),profiles);
    assert.equal(await page.evaluate(()=>state.activeProfile),'ilyusha');
+   await page.evaluate(()=>{showCatalogSearch();document.querySelector('#catalog-search').restore('КРОТ',2)});
+   assert.equal(await page.locator('input').inputValue(),'КРОТ');
+   assert(await page.locator('.hit').nth(1).evaluate(e=>e===document.activeElement));
  }
 } finally { await browser.close(); }
