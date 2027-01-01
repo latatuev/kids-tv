@@ -9,7 +9,7 @@ try {
  await page.setContent('<h1 id="pageTitle"></h1><main id="content"></main>');
  await page.addScriptTag({content:`
  const state={adultQuickProfiles:[],activeProfile:'ilyusha',children:[{name:'Соня',slug:'sonya'}],media:[1,2,3,4,5,6,7,8].map(id=>({id,title:'Крот '+id,meta:{child_scores:{sonya:8}}}))};
- function armAdultSession(){} function closeCatalogSearch(){} function setParentPoster(img){img.alt='постер'}
+ function discardExternalKinoPubPending(){} function armAdultSession(){} function closeCatalogSearch(){} function setParentPoster(img){img.alt='постер'}
  function formatCardDuration(){return '12 мин'} function audienceCatalog(){return {eligible:new Set([1,2])}}
  function renderAdultQuick(){} function makeCard(m){return {click:()=>document.body.dataset.play=m.id}}
  ${fn}
@@ -40,6 +40,14 @@ try {
    assert.equal(await page.locator('body').getAttribute('data-play'),'2');
    assert.deepEqual(await page.evaluate(()=>state.adultQuickProfiles),profiles);
    assert.equal(await page.evaluate(()=>state.activeProfile),'ilyusha');
+   await page.evaluate(()=>{
+     state.localCollection={searchOrigin:collectionSearchOrigin({id:2})};
+     document.querySelector('#content').replaceChildren();
+     if(!backToCollectionSearch())throw Error('Missing collection return');
+   });
+   assert.equal(await page.locator('input').inputValue(),'КРОТ');
+   assert.equal(await page.evaluate(()=>document.activeElement?.dataset.id),'2');
+   assert.deepEqual(await page.evaluate(()=>state.adultQuickProfiles),profiles);
    await page.evaluate(()=>{showCatalogSearch();document.querySelector('#catalog-search').restore('КРОТ',2)});
    await page.locator('.keypad button').first().focus();
    await page.waitForFunction(()=>document.activeElement?.dataset.id==='2');
