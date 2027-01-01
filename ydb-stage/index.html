@@ -419,6 +419,22 @@ function showCatalogSearch() {
     for(const delay of [100,350,900])setTimeout(panel.resumeFocus,delay);
   };
 }
+function collectionSearchOrigin(m){
+  const panel=document.getElementById('catalog-search');
+  if(panel?.returnId===String(m.id)){
+    return {id:String(m.id),query:panel.querySelector('input').value,scroll:panel.scrollTop};
+  }
+  return state.localCollection?.searchOrigin||null;
+}
+function backToCollectionSearch(){
+  const origin=state.localCollection?.searchOrigin;
+  if(!origin)return false;
+  state.localCollection=null;
+  discardExternalKinoPubPending();
+  showCatalogSearch();
+  document.getElementById('catalog-search').restore(origin.query,origin.id,origin.scroll);
+  return true;
+}
 function closeCatalogSearch() {
   if(readExternalKinoPubPending()?.searchQuery!=null)discardExternalKinoPubPending();
   renderAdultAudiencePicker();
@@ -436,7 +452,7 @@ function applyAudiencePolicy(source) {
     replace(source.slice(a,b),to);
   }
   if (window.KidsTVAndroid) {
-    replace('  function renderAdultAudiencePicker(){', [showCatalogSearch,closeCatalogSearch].map(f=>f.toString()).join('\n')+'\n  function renderAdultAudiencePicker(){\n    state.searchWithoutViewer=false;');
+    replace('  function renderAdultAudiencePicker(){', [showCatalogSearch,collectionSearchOrigin,backToCollectionSearch,closeCatalogSearch].map(f=>f.toString()).join('\n')+'\n  function renderAdultAudiencePicker(){\n    state.searchWithoutViewer=false;');
     replace('    actions.append(show);', `    if(HAS_NATIVE_BRIDGE){
         const search=document.createElement('button');
         search.className='profile';
@@ -454,16 +470,23 @@ function applyAudiencePolicy(source) {
     replace('  function ensureFocus(){',"  function ensureFocus(){\n    const search=document.getElementById('catalog-search');if(search){search.resumeFocus();return;}");
     replace("    if(e.key==='Enter'||e.key===' '){\n      const a=document.activeElement;", "    if(e.key==='Enter'||e.key===' '){\n      document.getElementById('catalog-search')?.resumeFocus();\n      const a=document.activeElement;");
     replace('if(HAS_NATIVE_BRIDGE)restoreFromExternalKinoPub();',"if(HAS_NATIVE_BRIDGE&&!document.querySelector('#catalog-search,[data-adult-audience-picker]'))restoreFromExternalKinoPub();");
+    replace('state.localCollection={parent:m,collection:col};','state.localCollection={parent:m,collection:col,searchOrigin:collectionSearchOrigin(m)};');
+    replace('back.onclick=()=>{\n      state.localCollection=null;\n      armAdultSession();\n      renderAdultQuick();', 'back.onclick=()=>{\n      if(backToCollectionSearch())return;\n      state.localCollection=null;\n      armAdultSession();\n      renderAdultQuick();');
+    replace('if(HAS_NATIVE_BRIDGE&&state.adultQuick&&state.localCollection){\n        state.localCollection=null;', 'if(HAS_NATIVE_BRIDGE&&state.adultQuick&&state.localCollection){\n        if(backToCollectionSearch())return true;\n        state.localCollection=null;');
     replace('    const pending={\n      v:2,', `    const searchPanel=document.getElementById('catalog-search');
     const pending={
+      collectionSearch:ctx?.searchOrigin||null,
       searchScroll:searchPanel?.scrollTop,
       searchQuery:searchPanel?.returnId===String(m.id)?searchPanel.querySelector('input').value:null,
       v:2,`);
-    replace('if(!pending.adultQuick||!validProfiles.length)', "const fromSearch=typeof pending.searchQuery==='string'&&(validProfiles.length>0||pending.profiles.length===0);\n    if(!pending.adultQuick||(!validProfiles.length&&!fromSearch))");
+    replace('if(!pending.adultQuick||!validProfiles.length)', "const fromCollectionSearch=typeof pending.collectionSearch?.query==='string'&&!!pending.collectionId;const fromSearch=(typeof pending.searchQuery==='string'||fromCollectionSearch)&&(validProfiles.length>0||pending.profiles.length===0);\n    if(!pending.adultQuick||(!validProfiles.length&&!fromSearch))");
     replace('state.adultQuick=!!pending.adultQuick&&validProfiles.length>0;', 'state.adultQuick=!!pending.adultQuick&&(validProfiles.length>0||fromSearch);');
-    replace('    render();\n    const id=pending.mediaId;', `    if(fromSearch){
+    replace('    render();\n    const id=pending.mediaId;', `    if(fromCollectionSearch&&state.localCollection){
+      state.localCollection.searchOrigin=pending.collectionSearch;
+      state.searchWithoutViewer=!validProfiles.length;
+    }else if(fromSearch){
       state.localCollection=null;showCatalogSearch();
-      document.getElementById('catalog-search').restore(pending.searchQuery,pending.mediaId,pending.searchScroll);
+      document.getElementById('catalog-search').restore(pending.searchQuery??pending.collectionSearch?.query,pending.collectionSearch?.id??pending.mediaId,pending.searchScroll??pending.collectionSearch?.scroll);
       return true;
     }
     render();
