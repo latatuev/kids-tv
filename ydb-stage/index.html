@@ -273,7 +273,8 @@ function showCatalogSearch() {
     #catalog-search .hits{display:contents}
     #catalog-search .hit{display:flex;align-items:center;gap:10px;text-align:left;width:100%;min-width:0}
     #catalog-search .hit img{width:20%;height:78px;object-fit:contain}
-    #catalog-search .hit.collection{width:calc(100% - 6px);margin-bottom:6px;filter:drop-shadow(2px 2px 0 #738ba5) drop-shadow(2px 2px 0 #405671)}
+    #catalog-search .hit.collection{background:#39314d;border-inline-start:6px solid #ffcf65}
+    #catalog-search .collection-label{display:table;background:#ffcf65;color:#241a08;border-radius:4px;padding:2px 8px;margin-bottom:4px;font-size:clamp(15px,1.55vw,24px);font-weight:800;line-height:1.2}
     #catalog-search .ratings{display:flex;flex-wrap:wrap;gap:3px 12px}
     #catalog-search .rating{font-size:clamp(13px,1.5vw,20px);white-space:nowrap;display:inline-grid}
     #catalog-search .blocks{display:flex;gap:2px}
@@ -383,7 +384,11 @@ function showCatalogSearch() {
         const films=m.meta?.group_kind==='film_franchise';
         const forms=films?['фильм','фильма','фильмов']:['выпуск','выпуска','выпусков'];
         const word=n%100>=11&&n%100<=14?forms[2]:n%10===1?forms[0]:n%10>=2&&n%10<=4?forms[1]:forms[2];
-        suffix=' · Подборка'+(n?' · '+n+' '+word:'');
+        const label=document.createElement('span');
+        label.className='collection-label';
+        label.textContent='Подборка'+(n?' · '+n+' '+word:'');
+        text.append(label);
+        suffix='';
       }
       title.textContent=m.title+suffix;text.append(title,ratings(m));row.append(poster(m),text);results.append(row);
     }
