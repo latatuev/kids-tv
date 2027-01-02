@@ -17,7 +17,9 @@ try {
  showCatalogSearch();`});
  for(const letter of 'КРОТ')await page.getByRole('button',{name:letter,exact:true}).click();
  assert.equal(await page.locator('.hit img').count(),8);
- assert.equal(await page.locator('.hit.collection strong').innerText(),'Крот 8 · Подборка · 2 фильма');
+ assert.equal(await page.locator('.hit.collection .collection-label').innerText(),'Подборка · 2 фильма');
+ assert.equal(await page.locator('.hit.collection strong').innerText(),'Крот 8');
+ assert.equal(await page.locator('.hit:not(.collection) .collection-label').count(),0);
  assert.equal(await page.locator('.hit').first().locator('.blocks i').count(),10);
  assert.equal(await page.locator('.hit').first().locator('.blocks .on').count(),8);
  const pad=await page.locator('.keypad').boundingBox(),hit=await page.locator('.hit').first().boundingBox();
